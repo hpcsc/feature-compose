@@ -1,0 +1,52 @@
+{{- $module := pascal (option "starter.app") -}}
+defmodule {{ $module }}.Loans.DueNotices do
+  import Ecto.Query
+
+  alias Ecto.Multi
+  alias {{ $module }}.Jobs
+  alias {{ $module }}.Loans.DueNotice
+  alias {{ $module }}.Loans.Loan
+  alias {{ $module }}.Repo
+
+  @days_before_due 2
+  @send_time ~T[09:00:00]
+  @notice Application.compile_env!(:{{ option "starter.app" }}, [{{ $module }}.Loans, :notice])
+
+  def add(%Multi{} = multi) do
+    Multi.merge(multi, fn %{loan: loan} ->
+      Jobs.enqueue(Multi.new(), {:due_notice, loan.id}, %DueNotice{loan_id: loan.id},
+        scheduled_at: send_at(loan.due_on)
+      )
+    end)
+  end
+
+  def send_notice(loan_id, opts \\ []) do
+    notice = Keyword.get(opts, :notice, @notice)
+
+    query =
+      from(l in Loan,
+        where: l.id == ^loan_id and is_nil(l.returned_at),
+        preload: [:member, copy: :book]
+      )
+
+    case Repo.one(query) do
+      %Loan{} = loan ->
+        notice.due_soon(%{
+          loan_id: loan.id,
+          member_name: loan.member.name,
+          member_email: loan.member.email,
+          book_title: loan.copy.book.title,
+          due_on: loan.due_on
+        })
+
+      nil ->
+        {:ok, :skipped}
+    end
+  end
+
+  defp send_at(%Date{} = due_on) do
+    due_on
+    |> Date.add(-@days_before_due)
+    |> DateTime.new!(@send_time)
+  end
+end

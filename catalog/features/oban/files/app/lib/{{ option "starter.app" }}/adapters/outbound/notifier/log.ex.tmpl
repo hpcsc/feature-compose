@@ -1,0 +1,12 @@
+{{- $module := pascal (option "starter.app") -}}
+defmodule {{ $module }}.Adapters.Outbound.Notifier.Log do
+  @behaviour {{ $module }}.Loans.Notice
+
+  require Logger
+
+  @impl true
+  def due_soon(%{loan_id: loan_id}) do
+    Logger.info("due notice sent", event: :due_notice, loan_id: loan_id)
+    :ok
+  end
+end

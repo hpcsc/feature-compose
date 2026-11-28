@@ -1,0 +1,14 @@
+{{- $module := pascal (option "starter.app") -}}
+defmodule {{ $module }}.Adapters.Inbound.Jobs.SendDueNotice do
+  use Oban.Worker, max_attempts: 5
+
+  alias {{ $module }}.Jobs
+  alias {{ $module }}.Loans
+  alias {{ $module }}.Loans.DueNotice
+
+  @impl Oban.Worker
+  def perform(%Oban.Job{args: args}) do
+    %DueNotice{loan_id: loan_id} = Jobs.decode(DueNotice, args)
+    Loans.send_due_notice(loan_id)
+  end
+end

@@ -1,0 +1,26 @@
+{{- $module := pascal (option "starter.app") -}}
+defmodule {{ $module }}.Loans.DueNoticesTest do
+  use {{ $module }}.DataCase, async: true
+
+  import {{ $module }}.Fixtures
+
+  alias {{ $module }}.Adapters.Inbound.Jobs.SendDueNotice
+  alias {{ $module }}.Loans
+
+  describe "issue" do
+    test "adds the due notice for 09:00 two days before the due date" do
+      loan = loan(member(), copy(), ~U[2026-03-02 10:00:00Z])
+
+      assert_enqueued worker: SendDueNotice,
+                      args: %{"loan_id" => loan.id},
+                      scheduled_at: ~U[2026-03-21 09:00:00Z]
+    end
+  end
+
+  describe "send_due_notice" do
+    test "skips a loan that does not exist" do
+      assert Loans.send_due_notice(-1) == {:ok, :skipped}
+      refute_received {:due_soon, _due_soon}
+    end
+  end
+end

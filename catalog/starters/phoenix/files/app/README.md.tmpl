@@ -103,9 +103,8 @@ still builds its own changesets, so rule 3 holds.
 | What it can use | Use cases, contexts and the base | Its port and the base only (rule 4) |
 | How to test it | Drive it, as `test/{{ $app }}_web/live/member_live_test.exs` does | A fake replaces it in the tests of the app |
 
-The sample has no outbound adapter. An outside service gets a port: a behaviour in the module
-that calls it, exported in the layer list. Its adapter goes in `lib/{{ $app }}/adapters/outbound/`,
-and its fake goes in `test/support/`.
+An outside service gets a port: a behaviour in the module that calls it, exported in the layer
+list. Its adapter goes in `lib/{{ $app }}/adapters/outbound/`, and its fake goes in `test/support/`.
 
 ## Level 2: One Workflow in Each Use Case
 
@@ -146,19 +145,13 @@ and the function that each step calls.
 
 | Item in a diagram | Meaning |
 |---|---|
-| Column | One module. The first line is the module name, without the prefix of its layer, such as `{{ $module }}.UseCases.`. The second line is its file, from the folder of its layer. |
+| Column | One module. The first line is the module name, without the prefix of its layer, such as `{{ $module }}.UseCases.`. The second line is its file, from the folder of its layer in the table in Folders. |
 | Colored box | One layer. The boxes follow the layer list, so a call goes from left to right. |
 | Solid arrow | A call. The label names the function and its arity. |
 | Dashed arrow | The return value of a call |
 | Arrow with an open head | A message to another process, through `{{ $module }}.PubSub` |
 | Note with a number | A step from the table in Level 2, with the private function that runs it |
 | Gray block | One database transaction |
-
-| Box | Folder of the files |
-|---|---|
-| Inbound adapters | `lib/{{ $app }}_web/` |
-| Use cases | `lib/{{ $app }}/use_cases/` |
-| Contexts | `lib/{{ $app }}/` |
 
 ### 1. Open the Member Page
 

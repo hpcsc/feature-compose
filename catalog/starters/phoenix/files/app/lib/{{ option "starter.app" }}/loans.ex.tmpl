@@ -3,12 +3,18 @@ defmodule {{ $module }}.Loans do
   import Ecto.Query
 
   alias Ecto.Multi
+{{- range items "loans.aliases" }}
+  alias {{ $module }}.{{ .module }}
+{{- end }}
   alias {{ $module }}.Loans.Loan
   alias {{ $module }}.Loans.Policy
   alias {{ $module }}.Repo
 
   defdelegate due_on(issued_at), to: Policy
   defdelegate max_open_loans(), to: Policy
+{{- range items "loans.delegates" }}
+  {{ .code }}
+{{- end }}
 
   def copy_on_loan?(copy_id) do
     Repo.exists?(from(l in open(), where: l.copy_id == ^copy_id))
@@ -29,7 +35,11 @@ defmodule {{ $module }}.Loans do
   end
 
   def issue(%Multi{} = multi, attrs) do
-    Multi.insert(multi, :loan, Loan.issue_changeset(%Loan{}, attrs))
+    multi
+    |> Multi.insert(:loan, Loan.issue_changeset(%Loan{}, attrs))
+{{- range items "loans.issue_steps" }}
+    |> {{ .step }}
+{{- end }}
   end
 
   defp open, do: from(l in Loan, where: is_nil(l.returned_at))

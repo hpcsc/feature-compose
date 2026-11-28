@@ -1,0 +1,5 @@
+{{- $module := pascal (option "starter.app") -}}
+defmodule {{ $module }}.Loans.DueNotice do
+  @enforce_keys [:loan_id]
+  defstruct @enforce_keys
+end

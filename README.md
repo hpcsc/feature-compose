@@ -156,7 +156,7 @@ feature that `check --build` tests.
 | `cli-auth` | `chi-api`, `go-event-sourcing-service` | The credential in each request of the CLI, in the method of `api-auth`: the API key, which `store-key` keeps in the OS credential store, or the access token of a login at the issuer. It needs `cli` and `api-auth` |
 | `process-manager` | `go-event-sourcing-service` | The example of a process manager, a payment to another bank, with fakes of its outside systems |
 | `push` | `go-event-sourcing-service` | The WebSocket route `/api/ws` of the API, which sends each new event of the service to its clients. The option `delivery` reads the events from the notifications of Postgres (`pg-notify`) or from NATS (`nats`) |
-| `oban` | `phoenix` | Oban jobs in Postgres, and a `Jobs` module that adds a job from a struct in a `Multi`. It adds Oban to six files that `mix phx.new` writes |
+| `oban` | `phoenix` | Oban jobs in Postgres, and a `Jobs` module that adds a job from a struct in a `Multi`. Its sample job sends a member a notice two days before a loan is due, through a port and an outbound adapter that logs. It adds Oban to five files that `mix phx.new` writes |
 
 ## More Documents
 

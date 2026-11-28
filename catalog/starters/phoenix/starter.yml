@@ -40,6 +40,26 @@ extension_points:
     file: app/lib/mix/tasks/xref.layers.ex
     item: [module]
 
+  layers.exports:
+    summary: An inner module that other modules can use, such as a port or a job struct, as its name under the module of the app.
+    file: app/lib/mix/tasks/xref.layers.ex
+    item: [module]
+
+  loans.aliases:
+    summary: A module that Loans aliases, as its name under the module of the app. Its name sorts after Ecto.Multi and before Loans.Loan.
+    file: app/lib/{{ option "starter.app" }}/loans.ex
+    item: [module]
+
+  loans.delegates:
+    summary: A defdelegate of Loans to an inner module of Loans, as Elixir code. It goes after the delegates to Loans.Policy.
+    file: app/lib/{{ option "starter.app" }}/loans.ex
+    item: [code]
+
+  loans.issue_steps:
+    summary: A step that Loans.issue/2 adds to its Multi after the insert of the loan, as a call that takes the Multi as its first argument. The step can read the new loan from the changes at the key :loan.
+    file: app/lib/{{ option "starter.app" }}/loans.ex
+    item: [step]
+
   mix.deps:
     summary: A dependency of the app, as a tuple of deps in mix.exs.
     file: app/mix.exs

@@ -1,0 +1,10 @@
+{{- $module := pascal (option "starter.app") -}}
+defmodule {{ $module }}.Adapters.Outbound.Notifier.Fake do
+  @behaviour {{ $module }}.Loans.Notice
+
+  @impl true
+  def due_soon(due_soon) do
+    send(self(), {:due_soon, due_soon})
+    :ok
+  end
+end

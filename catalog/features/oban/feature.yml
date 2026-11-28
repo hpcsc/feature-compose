@@ -1,4 +1,4 @@
-summary: Oban jobs in Postgres, and a Jobs module that adds a job from a struct in a Multi.
+summary: Oban jobs in Postgres, a Jobs module that adds a job from a struct in a Multi, and a sample job that sends a member a notice before a loan is due.
 targets: [phoenix]
 
 files:
@@ -14,15 +14,32 @@ add_to:
           queues: [default: 10],
           plugins: [Oban.Plugins.Pruner]
 
-        config :{{ option "starter.app" }}, {{ pascal (option "starter.app") }}.Jobs, workers: %{}
+        config :{{ option "starter.app" }}, {{ pascal (option "starter.app") }}.Jobs,
+          workers: %{
+            {{ pascal (option "starter.app") }}.Loans.DueNotice => {{ pascal (option "starter.app") }}.Adapters.Inbound.Jobs.SendDueNotice
+          }
+
+        config :{{ option "starter.app" }}, {{ pascal (option "starter.app") }}.Loans, notice: {{ pascal (option "starter.app") }}.Adapters.Outbound.Notifier.Log
   config.test_blocks:
-    - block: 'config :{{ option "starter.app" }}, Oban, testing: :manual'
+    - block: |-
+        config :{{ option "starter.app" }}, Oban, testing: :manual
+
+        config :{{ option "starter.app" }}, {{ pascal (option "starter.app") }}.Loans, notice: {{ pascal (option "starter.app") }}.Adapters.Outbound.Notifier.Fake
   application.children:
     - child: '{Oban, Application.fetch_env!(:{{ option "starter.app" }}, Oban)}'
   data_case.using:
     - code: 'use Oban.Testing, repo: {{ pascal (option "starter.app") }}.Repo'
   layers.base:
     - module: Jobs
+  layers.exports:
+    - module: Loans.Notice
+    - module: Loans.DueNotice
+  loans.aliases:
+    - module: Loans.DueNotices
+  loans.delegates:
+    - code: 'defdelegate send_due_notice(loan_id, opts \\ []), to: DueNotices, as: :send_notice'
+  loans.issue_steps:
+    - step: DueNotices.add()
   readme.sections:
     - text: |-
         ## Jobs
@@ -43,3 +60,52 @@ add_to:
         - **A message that must go out is a job in the `Multi`** of the use case. A rollback then
           also takes back the job, and Oban retries a job that fails.
         - **A cron worker needs no struct**, because only `config/` names it.
+
+        ### The Due Notice
+
+        The sample has one job: a notice to the member at 09:00, two days before the due date of a
+        loan. `Loans` owns the job, its struct `Loans.DueNotice` and its port `Loans.Notice`. The
+        inner module `Loans.DueNotices` holds the code and the rule of two days.
+
+        `Loans.issue/2` adds the job to the `Multi` of the borrow, so the job commits with the loan.
+        The worker calls `Loans.send_due_notice/2`, which sends the notice through the port.
+        `config/config.exs` picks the adapter `Notifier.Log`, and `config/test.exs` picks
+        `Notifier.Fake`. The call to the adapter is the only call that goes from right to left. At
+        run time, `Loans.DueNotices` calls the adapter, but its code names only the port.
+
+        ```mermaid
+        %%{init: {"sequence": {"width": 100, "actorMargin": 16, "diagramMarginX": 8}}}%%
+        sequenceDiagram
+          participant oban as Oban<br/>queue: default
+          box rgba(59,130,246,0.12) Inbound adapters
+            participant worker as Jobs.SendDueNotice<br/>jobs/send_due_notice.ex
+          end
+          box rgba(236,72,153,0.12) Outbound adapters
+            participant log as Notifier.Log<br/>notifier/log.ex
+          end
+          box rgba(245,158,11,0.12) Contexts
+            participant loans as Loans<br/>loans.ex
+            participant notices as Loans.DueNotices<br/>loans/due_notices.ex
+          end
+          box rgba(148,163,184,0.18) Base
+            participant jobs as Jobs<br/>jobs.ex
+          end
+
+          rect rgba(148,163,184,0.22)
+            Note over loans,jobs: Loans.issue/2, in the transaction of a borrow from flow 2
+            loans->>notices: DueNotices.add/1
+            notices->>jobs: Jobs.enqueue/4
+            Note over jobs: Oban.insert/3
+          end
+          Note over oban: 09:00, two days<br/>before the due date
+          oban->>worker: perform/1
+          worker->>jobs: Jobs.decode/2
+          jobs-->>worker: %Loans.DueNotice{}
+          worker->>loans: Loans.send_due_notice/2
+          loans->>notices: DueNotices.send_notice/2
+          Note over notices: Repo.one/1: the open loan,<br/>its member, its book
+          notices->>log: due_soon/1, through Loans.Notice
+          log-->>notices: :ok or {:error, reason}
+          notices-->>worker: the result
+          worker-->>oban: the result
+        ```

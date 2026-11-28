@@ -1,0 +1,12 @@
+{{- $module := pascal (option "starter.app") -}}
+defmodule {{ $module }}.Loans.Notice do
+  @type due_soon :: %{
+          loan_id: pos_integer(),
+          member_name: String.t(),
+          member_email: String.t(),
+          book_title: String.t(),
+          due_on: Date.t()
+        }
+
+  @callback due_soon(due_soon()) :: :ok | {:error, term()}
+end

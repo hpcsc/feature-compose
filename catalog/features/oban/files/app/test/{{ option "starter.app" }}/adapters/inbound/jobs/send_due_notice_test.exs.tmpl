@@ -1,0 +1,22 @@
+{{- $module := pascal (option "starter.app") -}}
+defmodule {{ $module }}.Adapters.Inbound.Jobs.SendDueNoticeTest do
+  use {{ $module }}.DataCase, async: true
+
+  import {{ $module }}.Fixtures
+
+  alias {{ $module }}.Adapters.Inbound.Jobs.SendDueNotice
+
+  describe "perform" do
+    test "sends the due notice for the open loan in its args" do
+      member = member()
+      loan = loan(member, copy(), ~U[2026-03-02 10:00:00Z])
+      loan_id = loan.id
+      email = member.email
+
+      assert perform_job(SendDueNotice, %{"loan_id" => loan_id}) == :ok
+
+      assert_received {:due_soon,
+                       %{loan_id: ^loan_id, member_email: ^email, due_on: ~D[2026-03-23]}}
+    end
+  end
+end

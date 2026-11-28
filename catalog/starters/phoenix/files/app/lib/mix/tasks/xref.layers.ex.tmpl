@@ -14,7 +14,7 @@ defmodule Mix.Tasks.Xref.Layers do
     base: [{{ $module }}.Scope, {{ $module }}.Repo, {{ $module }}.PubSub{{ range items "layers.base" }}, {{ $module }}.{{ .module }}{{ end }}]
   ]
 
-  @exports []
+  @exports [{{ range $i, $export := items "layers.exports" }}{{ if $i }}, {{ end }}{{ $module }}.{{ $export.module }}{{ end }}]
 
   @may_use [outbound: [:base]]
 

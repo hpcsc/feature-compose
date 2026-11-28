@@ -138,6 +138,100 @@ The clock is an input too. The `now:` option lets a test choose the time, and th
 the real clock only at its edge. A unique index allows only one open loan for each copy, so two
 requests at the same moment cannot both lend the same copy. The use case turns that error into
 `{:error, :copy_on_loan}`.
+
+## The Main Flows, From Start to End
+
+These sequence diagrams show the two flows of the sample. Each one shows the file of each module
+and the function that each step calls.
+
+| Item in a diagram | Meaning |
+|---|---|
+| Column | One module. The first line is the module name, without the prefix of its layer, such as `{{ $module }}.UseCases.`. The second line is its file, from the folder of its layer. |
+| Colored box | One layer. The boxes follow the layer list, so a call goes from left to right. |
+| Solid arrow | A call. The label names the function and its arity. |
+| Dashed arrow | The return value of a call |
+| Arrow with an open head | A message to another process, through `{{ $module }}.PubSub` |
+| Note with a number | A step from the table in Level 2, with the private function that runs it |
+| Gray block | One database transaction |
+
+| Box | Folder of the files |
+|---|---|
+| Inbound adapters | `lib/{{ $app }}_web/` |
+| Use cases | `lib/{{ $app }}/use_cases/` |
+| Contexts | `lib/{{ $app }}/` |
+
+### 1. Open the Member Page
+
+The LiveView reads the member and the open loans from their contexts. It subscribes to the member,
+so each borrow for the member loads the page again.
+
+```mermaid
+%%{init: {"sequence": {"width": 100, "actorMargin": 16, "diagramMarginX": 8}}}%%
+sequenceDiagram
+  actor staff as Staff
+  box rgba(59,130,246,0.12) Inbound adapters
+    participant show as MemberLive.Show<br/>live/member_live/show.ex
+  end
+  box rgba(245,158,11,0.12) Contexts
+    participant loans as Loans<br/>loans.ex
+    participant members as Members<br/>members.ex
+  end
+
+  staff->>show: mount/3
+  show->>members: Members.subscribe/1
+  Note over show: load/1
+  show->>members: Members.fetch/1
+  show->>loans: Loans.list_open_for_member/1
+  show-->>staff: the member page
+  Note over show,members: Later, a use case calls Members.broadcast_change/1
+  members-)show: {:member_changed, id}
+  show->>show: handle_info/2, load/1
+```
+
+### 2. Borrow a Copy
+
+The use case runs the five steps from Level 2. `Borrowing.Decision` gets the loan rules from
+`Loans`, which owns them. `Loans.issue/2` adds the write of the loan to the `Multi`.
+
+```mermaid
+%%{init: {"sequence": {"width": 100, "actorMargin": 16, "diagramMarginX": 8}}}%%
+sequenceDiagram
+  actor staff as Staff
+  box rgba(59,130,246,0.12) Inbound adapters
+    participant show as MemberLive.Show<br/>live/member_live/show.ex
+  end
+  box rgba(34,197,94,0.12) Use cases
+    participant borrowing as Borrowing<br/>borrowing.ex
+    participant decision as Borrowing.Decision<br/>borrowing/decision.ex
+  end
+  box rgba(245,158,11,0.12) Contexts
+    participant loans as Loans<br/>loans.ex
+    participant catalog as Catalog<br/>catalog.ex
+    participant members as Members<br/>members.ex
+  end
+
+  staff->>show: handle_event/3 "borrow"
+  show->>borrowing: Borrowing.borrow/3
+  Note over borrowing: 1. Request.cast/1
+  rect rgba(148,163,184,0.22)
+    Note over borrowing,members: Repo.transaction/1: steps 2 to 4 in one transaction
+    Note over borrowing: 2. load_facts/1
+    borrowing->>members: Members.lock/1
+    borrowing->>catalog: Catalog.fetch_copy_by_barcode/1
+    borrowing->>loans: Loans.copy_on_loan?/1<br/>Loans.count_open_for_member/1
+    Note over borrowing: 3. decide
+    borrowing->>decision: Decision.decide/2
+    decision->>loans: Loans.max_open_loans/0<br/>Loans.due_on/1
+    decision-->>borrowing: %Plan{} or a reason
+    Note over borrowing: 4. write/3
+    borrowing->>loans: Loans.issue/2
+  end
+  Note over borrowing: 5. finish/1
+  borrowing->>members: Members.broadcast_change/1
+  borrowing-->>show: {:ok, loan}
+  show->>show: load/1
+  show-->>staff: "Borrowed. Due on ..."
+```
 {{- range items "readme.sections" }}
 
 {{ .text }}

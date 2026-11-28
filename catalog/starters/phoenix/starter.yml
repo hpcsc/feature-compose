@@ -31,7 +31,7 @@ remove:
 
 extension_points:
   readme.sections:
-    summary: A section of README.md about a part of the structure, as Markdown that starts with a heading of level 2. It goes after the section about use cases.
+    summary: A section of README.md about a part of the structure, as Markdown that starts with a heading of level 2. It goes after the section about the main flows.
     file: app/README.md
     item: [text]
 

@@ -49,7 +49,7 @@ func update(ctx context.Context, cmd *cli.Command) error {
 	}
 	client := release.NewClient(&http.Client{Timeout: 2 * time.Minute}, api, releaseRepository, token)
 	platform := runtime.GOOS + "-" + runtime.GOARCH
-	updater := release.NewUpdater(client, version.Current(), platform, executable)
+	updater := release.NewUpdater(client, cmd.Root().Name, version.Current(), platform, executable)
 	channel, command := release.Releases, "{{ kebab .Name }} update"
 	if cmd.Bool("prerelease") {
 		channel, command = release.Prereleases, "{{ kebab .Name }} update --prerelease"

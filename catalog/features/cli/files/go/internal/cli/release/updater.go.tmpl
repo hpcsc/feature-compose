@@ -16,10 +16,7 @@ import (
 	"strings"
 )
 
-const (
-	binaryName    = "{{ kebab .Name }}"
-	checksumsName = "checksums.txt"
-)
+const checksumsName = "checksums.txt"
 
 type releases interface {
 	Latest(ctx context.Context) (Release, error)
@@ -44,15 +41,17 @@ type Check struct {
 
 type Updater struct {
 	releases   releases
+	binary     string
 	current    string
 	platform   string
 	executable string
 }
 
 // NewUpdater updates the binary at executable, built as version current for
-// platform, such as "darwin-arm64".
-func NewUpdater(releases releases, current, platform, executable string) *Updater {
-	return &Updater{releases: releases, current: current, platform: platform, executable: executable}
+// platform, such as "darwin-arm64". binary is the name of the binary in the
+// archive of a release, and the start of the name of that archive.
+func NewUpdater(releases releases, binary, current, platform, executable string) *Updater {
+	return &Updater{releases: releases, binary: binary, current: current, platform: platform, executable: executable}
 }
 
 func (u *Updater) Check(ctx context.Context, channel Channel) (Check, error) {
@@ -71,7 +70,7 @@ func (u *Updater) Check(ctx context.Context, channel Channel) (Check, error) {
 // of the archive, which is -1 when the server does not send it. progress can be
 // nil.
 func (u *Updater) Install(ctx context.Context, r Release, progress func(done, total int64)) error {
-	archiveName := binaryName + "-" + u.platform + ".tar.gz"
+	archiveName := u.binary + "-" + u.platform + ".tar.gz"
 	archiveAsset, ok := r.Asset(archiveName)
 	if !ok {
 		return fmt.Errorf("release %s has no %s for %s", r.Tag, archiveName, u.platform)
@@ -91,7 +90,7 @@ func (u *Updater) Install(ctx context.Context, r Release, progress func(done, to
 	if err := checkSum(archive, archiveName, checksums); err != nil {
 		return err
 	}
-	binary, err := extract(archive, binaryName)
+	binary, err := extract(archive, u.binary)
 	if err != nil {
 		return fmt.Errorf("read %s: %w", archiveName, err)
 	}
@@ -137,7 +136,7 @@ func extract(archive []byte, name string) ([]byte, error) {
 // replace writes the new binary beside the old one and renames it over the
 // old one, so the executable is never half written.
 func replace(path string, binary []byte) error {
-	temp, err := os.CreateTemp(filepath.Dir(path), "."+binaryName+"-update-*")
+	temp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"-update-*")
 	if err != nil {
 		return fmt.Errorf("write beside %s: %w", path, err)
 	}

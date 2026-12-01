@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"time"
 )
 
@@ -56,6 +57,18 @@ func (c *Client) Latest(ctx context.Context) (Release, error) {
 	var r Release
 	if err := json.Unmarshal(body, &r); err != nil {
 		return Release{}, fmt.Errorf("read the latest release of %s: %w", c.repo, err)
+	}
+	return r, nil
+}
+
+func (c *Client) Tagged(ctx context.Context, tag string) (Release, error) {
+	body, err := c.get(ctx, c.api+"/repos/"+c.repo+"/releases/tags/"+url.PathEscape(tag), "application/vnd.github+json", nil)
+	if err != nil {
+		return Release{}, err
+	}
+	var r Release
+	if err := json.Unmarshal(body, &r); err != nil {
+		return Release{}, fmt.Errorf("read the release %s of %s: %w", tag, c.repo, err)
 	}
 	return r, nil
 }

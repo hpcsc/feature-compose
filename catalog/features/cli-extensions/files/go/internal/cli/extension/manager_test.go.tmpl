@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -36,10 +37,31 @@ type fakeRelease struct {
 }
 
 type fakeGitHub struct {
-	server   *httptest.Server
-	requests atomic.Int32
-	mu       sync.Mutex
-	releases []fakeRelease
+	server         *httptest.Server
+	requests       atomic.Int32
+	mu             sync.Mutex
+	releases       []fakeRelease
+	token          string
+	authorizations []string
+}
+
+func (f *fakeGitHub) makePrivate(token string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.token = token
+}
+
+func (f *fakeGitHub) allows(authorization string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.authorizations = append(f.authorizations, authorization)
+	return f.token == "" || authorization == "Bearer "+f.token
+}
+
+func (f *fakeGitHub) sentAuthorizations() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.authorizations)
 }
 
 func (f *fakeGitHub) publish(r fakeRelease) {
@@ -114,6 +136,10 @@ func serveReleases(t *testing.T, releases ...fakeRelease) *fakeGitHub {
 	})
 	fake.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fake.requests.Add(1)
+		if !fake.allows(r.Header.Get("Authorization")) {
+			http.NotFound(w, r)
+			return
+		}
 		mux.ServeHTTP(w, r)
 	}))
 	t.Cleanup(fake.server.Close)
@@ -135,9 +161,16 @@ func archiveHolding(t *testing.T, binary string) []byte {
 
 type fixture struct {
 	manager     *extension.Manager
+	config      extension.Config
 	folder      string
 	stateFolder string
 	now         *time.Time
+}
+
+func (f fixture) withAPI(api, token string) *extension.Manager {
+	config := f.config
+	config.HTTPClient, config.API, config.Token = http.DefaultClient, api, token
+	return extension.NewManager(config)
 }
 
 func newFixture(t *testing.T, gitHub *fakeGitHub) fixture {
@@ -157,6 +190,7 @@ func newFixture(t *testing.T, gitHub *fakeGitHub) fixture {
 	if gitHub != nil {
 		config.HTTPClient, config.API = gitHub.server.Client(), gitHub.server.URL
 	}
+	f.config = config
 	f.manager = extension.NewManager(config)
 	return f
 }
@@ -189,13 +223,14 @@ func TestManager(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("install", func(t *testing.T) {
-		t.Run("installs the binary of the latest release for the platform, and lists it with its repository and its tag", func(t *testing.T) {
-			f := newFixture(t, serveReleases(t, fakeRelease{tag: "v0.2.0", binary: "hello v0.2.0"}, fakeRelease{tag: "v0.1.0", binary: "hello v0.1.0"}))
+		t.Run("installs the binary of the latest release for the platform, and lists it with its repository, its API and its tag", func(t *testing.T) {
+			gitHub := serveReleases(t, fakeRelease{tag: "v0.2.0", binary: "hello v0.2.0"}, fakeRelease{tag: "v0.1.0", binary: "hello v0.1.0"})
+			f := newFixture(t, gitHub)
 
 			installed := f.install(t, "")
 
 			folder := filepath.Join(f.folder, "{{ kebab .Name }}-hello")
-			expected := extension.Extension{Name: "hello", Repository: repository, Tag: "v0.2.0", Folder: folder, Executable: filepath.Join(folder, "{{ kebab .Name }}-hello")}
+			expected := extension.Extension{Name: "hello", Repository: repository, API: gitHub.server.URL, Tag: "v0.2.0", Folder: folder, Executable: filepath.Join(folder, "{{ kebab .Name }}-hello")}
 			require.Equal(t, expected, installed)
 			require.Equal(t, "hello v0.2.0", readFile(t, installed.Executable))
 			listed, err := f.manager.List()
@@ -204,14 +239,15 @@ func TestManager(t *testing.T) {
 		})
 
 		t.Run("with a pin, installs the release of that tag, and keeps the pin", func(t *testing.T) {
-			f := newFixture(t, serveReleases(t, fakeRelease{tag: "v0.2.0", binary: "hello v0.2.0"}, fakeRelease{tag: "v0.1.0", binary: "hello v0.1.0"}))
+			gitHub := serveReleases(t, fakeRelease{tag: "v0.2.0", binary: "hello v0.2.0"}, fakeRelease{tag: "v0.1.0", binary: "hello v0.1.0"})
+			f := newFixture(t, gitHub)
 
 			installed := f.install(t, "v0.1.0")
 
 			require.Equal(t, "hello v0.1.0", readFile(t, installed.Executable))
 			found, err := f.manager.Find("hello")
 			require.NoError(t, err)
-			require.Equal(t, extension.Extension{Name: "hello", Repository: repository, Tag: "v0.1.0", Pinned: true, Folder: installed.Folder, Executable: installed.Executable}, found)
+			require.Equal(t, extension.Extension{Name: "hello", Repository: repository, API: gitHub.server.URL, Tag: "v0.1.0", Pinned: true, Folder: installed.Folder, Executable: installed.Executable}, found)
 		})
 
 		refusals := []struct {
@@ -300,6 +336,66 @@ func TestManager(t *testing.T) {
 		})
 	})
 
+	t.Run("api", func(t *testing.T) {
+		t.Run("a check asks the API of the install, also when the API of the CLI is another one", func(t *testing.T) {
+			gitHub := serveReleases(t, fakeRelease{tag: "v0.1.0", binary: "hello v0.1.0"})
+			other := serveReleases(t)
+			f := newFixture(t, gitHub)
+			f.install(t, "")
+			gitHub.publish(fakeRelease{tag: "v0.2.0", binary: "hello v0.2.0"})
+			manager := f.withAPI(other.server.URL, "")
+			found, err := manager.Find("hello")
+			require.NoError(t, err)
+
+			check, err := manager.Check(ctx, found)
+
+			require.NoError(t, err)
+			require.Equal(t, "v0.2.0", check.Latest.Tag)
+			require.Zero(t, other.requests.Load())
+		})
+
+		t.Run("a private repository at the API of the CLI gets the token", func(t *testing.T) {
+			gitHub := serveReleases(t, fakeRelease{tag: "v0.1.0", binary: "hello v0.1.0"})
+			gitHub.makePrivate("token-of-the-api")
+			manager := newFixture(t, gitHub).withAPI(gitHub.server.URL, "token-of-the-api")
+			target, r, err := manager.ReleaseOf(ctx, repository, "")
+			require.NoError(t, err)
+
+			installed, err := manager.Install(ctx, target, r, nil)
+
+			require.NoError(t, err)
+			require.Equal(t, "hello v0.1.0", readFile(t, installed.Executable))
+		})
+
+		t.Run("an extension from another API gets no token, so that a token of one host never goes to another host, and the error names the API to set", func(t *testing.T) {
+			gitHub := serveReleases(t, fakeRelease{tag: "v0.1.0", binary: "hello v0.1.0"})
+			gitHub.makePrivate("token-of-the-install")
+			f := newFixture(t, gitHub)
+			installer := f.withAPI(gitHub.server.URL, "token-of-the-install")
+			target, r, err := installer.ReleaseOf(ctx, repository, "")
+			require.NoError(t, err)
+			installed, err := installer.Install(ctx, target, r, nil)
+			require.NoError(t, err)
+
+			_, err = f.withAPI(serveReleases(t).server.URL, "token-of-another-api").Check(ctx, installed)
+
+			require.ErrorContains(t, err, "found no release of octo-org/{{ kebab .Name }}-hello at "+gitHub.server.URL+": it has none, or it is private and needs GITHUB_API_URL="+gitHub.server.URL+" with a token of that API in GITHUB_TOKEN")
+			require.NotContains(t, gitHub.sentAuthorizations(), "Bearer token-of-another-api")
+		})
+
+		t.Run("a manifest with no api uses the API of the CLI, as the CLI did before it kept the API", func(t *testing.T) {
+			f := newFixture(t, serveReleases(t))
+			folder := filepath.Join(f.folder, "{{ kebab .Name }}-hello")
+			require.NoError(t, os.MkdirAll(folder, 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(folder, "manifest.json"), []byte(`{"repository":"octo-org/{{ kebab .Name }}-hello","tag":"v0.1.0","pinned":false}`), 0o644))
+
+			found, err := f.manager.Find("hello")
+
+			require.NoError(t, err)
+			require.Equal(t, f.config.API, found.API)
+		})
+	})
+
 	t.Run("find", func(t *testing.T) {
 		names := map[string]string{
 			"a name that is not installed is not installed":                                "hello",
@@ -361,7 +457,7 @@ func TestManager(t *testing.T) {
 			upgraded, err := f.manager.Install(ctx, installed, check.Latest, nil)
 
 			require.NoError(t, err)
-			require.Equal(t, extension.Extension{Name: "hello", Repository: repository, Tag: "v0.2.0", Folder: installed.Folder, Executable: installed.Executable}, upgraded)
+			require.Equal(t, extension.Extension{Name: "hello", Repository: repository, API: gitHub.server.URL, Tag: "v0.2.0", Folder: installed.Folder, Executable: installed.Executable}, upgraded)
 			require.Equal(t, "hello v0.2.0", readFile(t, installed.Executable))
 			found, err := f.manager.Find("hello")
 			require.NoError(t, err)

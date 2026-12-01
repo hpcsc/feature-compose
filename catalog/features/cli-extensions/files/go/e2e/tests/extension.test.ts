@@ -139,6 +139,18 @@ describe('{{ kebab .Name }} extension', () => {
     expect(after.stdout).toContain('v0.2.0|')
   })
 
+  it('upgrades an extension against the API of its install, also when GITHUB_API_URL names another API', async () => {
+    const gitHub = await fakeGitHub('v0.1.0')
+    const env = home(gitHub.api)
+    await runCli(scratchDir(), ['extension', 'install', repository], env)
+    gitHub.publish('v0.2.0')
+
+    const upgrade = await runCli(scratchDir(), ['extension', 'upgrade', 'hello'], { ...env, GITHUB_API_URL: 'http://127.0.0.1:1' })
+
+    expect(upgrade.status).toBe(0)
+    expect(upgrade.stdout).toBe('[hello]: upgraded from v0.1.0 to v0.2.0\n')
+  })
+
   it('keeps a pinned extension at its release on an upgrade', async () => {
     const gitHub = await fakeGitHub('v0.1.0', 'v0.2.0')
     const env = home(gitHub.api)

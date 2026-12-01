@@ -32,6 +32,7 @@ var (
 type Extension struct {
 	Name       string
 	Repository string
+	API        string
 	Tag        string
 	Pinned     bool
 	Folder     string
@@ -44,6 +45,7 @@ func (e Extension) Local() bool {
 
 type manifest struct {
 	Repository string `json:"repository"`
+	API        string `json:"api"`
 	Tag        string `json:"tag"`
 	Pinned     bool   `json:"pinned"`
 }
@@ -84,7 +86,7 @@ func (m *Manager) ReleaseOf(ctx context.Context, repository, pin string) (Extens
 		return Extension{}, release.Release{}, err
 	}
 
-	client := m.client(repository)
+	client := m.client(m.config.API, repository)
 	var r release.Release
 	if pin == "" {
 		r, err = client.Latest(ctx)
@@ -98,7 +100,7 @@ func (m *Manager) ReleaseOf(ctx context.Context, repository, pin string) (Extens
 		return Extension{}, release.Release{}, err
 	}
 	folder := filepath.Join(m.config.Folder, m.prefix+name)
-	return Extension{Name: name, Repository: repository, Pinned: pin != "", Folder: folder, Executable: filepath.Join(folder, m.prefix+name)}, r, nil
+	return Extension{Name: name, Repository: repository, API: m.config.API, Pinned: pin != "", Folder: folder, Executable: filepath.Join(folder, m.prefix+name)}, r, nil
 }
 
 func (m *Manager) Install(ctx context.Context, target Extension, r release.Release, progress func(done, total int64)) (Extension, error) {
@@ -187,7 +189,7 @@ func (m *Manager) Find(name string) (Extension, error) {
 	if err := json.Unmarshal(data, &read); err != nil {
 		return Extension{}, fmt.Errorf("read %s: %w", filepath.Join(path, manifestName), err)
 	}
-	return Extension{Name: name, Repository: read.Repository, Tag: read.Tag, Pinned: read.Pinned, Folder: path, Executable: filepath.Join(path, m.prefix+name)}, nil
+	return Extension{Name: name, Repository: read.Repository, API: or(read.API, m.config.API), Tag: read.Tag, Pinned: read.Pinned, Folder: path, Executable: filepath.Join(path, m.prefix+name)}, nil
 }
 
 func (m *Manager) Remove(name string) error {
@@ -201,7 +203,11 @@ func (m *Manager) Remove(name string) error {
 }
 
 func (m *Manager) Check(ctx context.Context, installed Extension) (release.Check, error) {
-	return m.updater(m.client(installed.Repository), installed).Check(ctx, release.Releases)
+	check, err := m.updater(m.client(installed.API, installed.Repository), installed).Check(ctx, release.Releases)
+	if errors.Is(err, release.ErrNoRelease) {
+		return release.Check{}, fmt.Errorf("found no release of %s at %s: it has none, or it is private and needs GITHUB_API_URL=%s with a token of that API in GITHUB_TOKEN", installed.Repository, installed.API, installed.API)
+	}
+	return check, err
 }
 
 func (m *Manager) NewerRelease(ctx context.Context, installed Extension) (release.Release, bool, error) {
@@ -253,11 +259,11 @@ func (m *Manager) nameOf(base, source string) (string, error) {
 }
 
 func (m *Manager) install(ctx context.Context, target Extension, r release.Release, progress func(done, total int64)) (Extension, error) {
-	if err := m.updater(m.client(target.Repository), target).Install(ctx, r, progress); err != nil {
+	if err := m.updater(m.client(target.API, target.Repository), target).Install(ctx, r, progress); err != nil {
 		return Extension{}, err
 	}
 	target.Tag = r.Tag
-	data, err := json.MarshalIndent(manifest{Repository: target.Repository, Tag: target.Tag, Pinned: target.Pinned}, "", "  ")
+	data, err := json.MarshalIndent(manifest{Repository: target.Repository, API: target.API, Tag: target.Tag, Pinned: target.Pinned}, "", "  ")
 	if err != nil {
 		return Extension{}, err
 	}
@@ -268,8 +274,12 @@ func (m *Manager) updater(client *release.Client, installed Extension) *release.
 	return release.NewUpdater(client, m.prefix+installed.Name, installed.Tag, m.config.Platform, installed.Executable)
 }
 
-func (m *Manager) client(repository string) *release.Client {
-	return release.NewClient(m.config.HTTPClient, m.config.API, repository, m.config.Token)
+func (m *Manager) client(api, repository string) *release.Client {
+	token := ""
+	if api == m.config.API {
+		token = m.config.Token
+	}
+	return release.NewClient(m.config.HTTPClient, api, repository, token)
 }
 
 func or(value, otherwise string) string {

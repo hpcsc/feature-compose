@@ -24,7 +24,11 @@ has extensions of the same kind: `gh <name>` runs `gh-<name>`. With extensions, 
 - An install from a folder makes a link to the folder. An upgrade does not change it: build the extension again.
 - A pinned extension stays at its release. To take another release, remove it and install it again.
 - `{{ kebab .Name }} <name> <args>` exits with the exit code of the extension.
-- `GITHUB_TOKEN` or `GH_TOKEN` gives access to a private repository, and `GITHUB_API_URL` sets the GitHub API.
+- `GITHUB_API_URL` sets the GitHub API of an install, for example the API of a GitHub Enterprise server.
+  `{{ kebab .Name }}` keeps that API in `manifest.json`, and each later upgrade and update notice of the extension uses it.
+- `GITHUB_TOKEN` or `GH_TOKEN` gives access to a private repository. `{{ kebab .Name }}` sends the token only to the API
+  that `GITHUB_API_URL` names, so a token of one host never goes to another host. To upgrade a private extension
+  from another API, set `GITHUB_API_URL` to that API and `GITHUB_TOKEN` to a token of that API.
 
 When you run an extension from a release in a terminal, `{{ kebab .Name }}` asks GitHub for its latest release at most
 one time in 24 hours. If that release is newer, `{{ kebab .Name }}` writes a notice to stderr after the extension ends:
@@ -85,12 +89,34 @@ flowchart LR
 
 | Path | What it holds |
 | --- | --- |
-| `~/.local/share/{{ kebab .Name }}/extensions/{{ kebab .Name }}-hello/` | An extension from a release: the binary `{{ kebab .Name }}-hello` and `manifest.json`, with the repository, the tag and the pin |
+| `~/.local/share/{{ kebab .Name }}/extensions/{{ kebab .Name }}-hello/` | An extension from a release: the binary `{{ kebab .Name }}-hello` and `manifest.json`, with the repository, the API, the tag and the pin |
 | `~/.local/share/{{ kebab .Name }}/extensions/{{ kebab .Name }}-hello` | An extension from a folder: a link to the folder |
 | `~/.local/state/{{ kebab .Name }}/extensions/{{ kebab .Name }}-hello/state.json` | The time of the last check for a newer release |
 
 `$XDG_DATA_HOME` and `$XDG_STATE_HOME` replace `~/.local/share` and `~/.local/state`. `Manager.Find` reads a link
 as an extension from a folder, and any other entry as an extension from a release.
+
+### manifest.json
+
+`Manager.install` writes `manifest.json` after the binary is in place, at each install and at each upgrade. The
+extension does not write it, and its repository holds none. It keeps what `{{ kebab .Name }}` cannot read from the binary
+or from the name of the folder:
+
+| Field | Why `{{ kebab .Name }}` needs it |
+| --- | --- |
+| `repository` | The name of the folder gives the name of the repository, but not its owner. |
+| `api` | The GitHub API of the install, so that an upgrade asks the same server. A manifest with no `api` uses the API of `{{ kebab .Name }}`. |
+| `tag` | The release that is installed. A binary has no standard way to give its version. |
+| `pinned` | Whether an upgrade and the update notice leave the extension alone. |
+
+`Manager.Find` reads the manifest, so each command that uses an installed extension reads it:
+
+| Command | What it uses |
+| --- | --- |
+| `{{ kebab .Name }} hello` | The update notice uses `repository`, `api`, `tag` and `pinned`. |
+| `{{ kebab .Name }} extension list` | `repository`, `tag` and `pinned` |
+| `{{ kebab .Name }} extension upgrade` | `pinned`, then `repository`, `api` and `tag`. After the upgrade, it writes the new tag. |
+| `{{ kebab .Name }} extension install` and `remove` | Only whether the extension is installed |
 
 ### Run an Extension
 

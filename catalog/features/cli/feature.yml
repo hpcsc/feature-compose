@@ -145,6 +145,10 @@ extension_points:
     summary: An expression of type *cli.Command.
     file: go/internal/cli/root.go
     item: [code]
+  cli.handlers:
+    summary: An expression of type func(context.Context, *cli.Command, []string) (int, bool). Run calls each handler before the commands of the CLI, with the root command and the arguments after the program name. The first handler that returns true as its second value ends the program with its first value as the exit code. A handler that returns false must not write anything.
+    file: go/internal/cli/root.go
+    item: [code]
 
 delimiters:
   - glob: go/.goreleaser.yaml

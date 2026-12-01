@@ -870,7 +870,7 @@ describe('feature-compose new', () => {
     const result = await runCli(dir, ['new', 'go-event-sourcing-service', 'x', '--feature', 'no-such-feature'])
 
     expect(result.status).not.toBe(0)
-    expect(result.stdout + result.stderr).toContain('the features that target the starter go-event-sourcing-service are api-auth, cli, cli-auth, process-manager, push\n')
+    expect(result.stdout + result.stderr).toContain('the features that target the starter go-event-sourcing-service are api-auth, cli, cli-auth, cli-extensions, process-manager, push\n')
     expect(readdirSync(dir)).toEqual([])
   })
 
@@ -886,11 +886,11 @@ describe('feature-compose new', () => {
       const result = await runCli(dir, ['new', 'go', 'my-tool', '--feature', feature])
 
       expect(result.status, feature).not.toBe(0)
-      expect(result.stdout + result.stderr, feature).toContain(`the feature ${feature} does not target the starter go: the features that target the starter go are cli\n`)
+      expect(result.stdout + result.stderr, feature).toContain(`the feature ${feature} does not target the starter go: the features that target the starter go are cli, cli-extensions\n`)
     }
     const unknown = await runCli(dir, ['new', 'go', 'my-tool', '--feature', 'no-such-feature'])
     expect(unknown.status).not.toBe(0)
-    expect(unknown.stdout + unknown.stderr).toContain('unknown feature "no-such-feature": the features that target the starter go are cli\n')
+    expect(unknown.stdout + unknown.stderr).toContain('unknown feature "no-such-feature": the features that target the starter go are cli, cli-extensions\n')
     expect(readdirSync(dir)).toEqual([])
   })
 

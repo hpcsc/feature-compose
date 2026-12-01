@@ -13,7 +13,13 @@ import (
 const releaseRepository = "{{ githubRepository (option "starter.module") }}"
 
 func Run(ctx context.Context) int {
-	if err := newCommand().Run(ctx, os.Args); err != nil {
+	command := newCommand()
+{{- range items "cli.handlers" }}
+	if code, handled := {{ .code }}(ctx, command, os.Args[1:]); handled {
+		return code
+	}
+{{- end }}
+	if err := command.Run(ctx, os.Args); err != nil {
 		color.Red(err.Error())
 		return 1
 	}

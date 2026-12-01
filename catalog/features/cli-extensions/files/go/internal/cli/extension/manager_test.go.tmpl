@@ -1,0 +1,522 @@
+//go:build unit
+
+package extension_test
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"{{ option "starter.module" }}/internal/cli/extension"
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	repository = "octo-org/{{ kebab .Name }}-hello"
+	archive    = "{{ kebab .Name }}-hello-darwin-arm64.tar.gz"
+)
+
+type fakeRelease struct {
+	tag     string
+	binary  string
+	corrupt bool
+}
+
+type fakeGitHub struct {
+	server   *httptest.Server
+	requests atomic.Int32
+	mu       sync.Mutex
+	releases []fakeRelease
+}
+
+func (f *fakeGitHub) publish(r fakeRelease) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.releases = append([]fakeRelease{r}, f.releases...)
+}
+
+func (f *fakeGitHub) latest() (fakeRelease, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.releases) == 0 {
+		return fakeRelease{}, false
+	}
+	return f.releases[0], true
+}
+
+func (f *fakeGitHub) find(tag string) (fakeRelease, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, r := range f.releases {
+		if r.tag == tag {
+			return r, true
+		}
+	}
+	return fakeRelease{}, false
+}
+
+// serveReleases serves the releases of octo-org/{{ kebab .Name }}-hello, with the latest release first.
+func serveReleases(t *testing.T, releases ...fakeRelease) *fakeGitHub {
+	t.Helper()
+	fake := &fakeGitHub{releases: releases}
+	describe := func(r fakeRelease) map[string]any {
+		return map[string]any{"tag_name": r.tag, "assets": []map[string]string{
+			{"name": archive, "url": fake.server.URL + "/assets/" + r.tag + "/" + archive},
+			{"name": "checksums.txt", "url": fake.server.URL + "/assets/" + r.tag + "/checksums.txt"},
+		}}
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/repos/"+repository+"/releases/latest", func(w http.ResponseWriter, r *http.Request) {
+		latest, ok := fake.latest()
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		require.NoError(t, json.NewEncoder(w).Encode(describe(latest)))
+	})
+	mux.HandleFunc("/repos/"+repository+"/releases/tags/{tag}", func(w http.ResponseWriter, r *http.Request) {
+		found, ok := fake.find(r.PathValue("tag"))
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		require.NoError(t, json.NewEncoder(w).Encode(describe(found)))
+	})
+	mux.HandleFunc("/assets/{tag}/{name}", func(w http.ResponseWriter, r *http.Request) {
+		found, ok := fake.find(r.PathValue("tag"))
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		data := archiveHolding(t, found.binary)
+		if r.PathValue("name") == "checksums.txt" {
+			summed := data
+			if found.corrupt {
+				summed = []byte("another archive")
+			}
+			sum := sha256.Sum256(summed)
+			data = []byte(fmt.Sprintf("%s  %s\n", hex.EncodeToString(sum[:]), archive))
+		}
+		_, _ = w.Write(data)
+	})
+	fake.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fake.requests.Add(1)
+		mux.ServeHTTP(w, r)
+	}))
+	t.Cleanup(fake.server.Close)
+	return fake
+}
+
+func archiveHolding(t *testing.T, binary string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	files := tar.NewWriter(gz)
+	require.NoError(t, files.WriteHeader(&tar.Header{Name: "{{ kebab .Name }}-hello", Mode: 0o755, Size: int64(len(binary)), Typeflag: tar.TypeReg}))
+	_, err := files.Write([]byte(binary))
+	require.NoError(t, err)
+	require.NoError(t, files.Close())
+	require.NoError(t, gz.Close())
+	return buf.Bytes()
+}
+
+type fixture struct {
+	manager     *extension.Manager
+	folder      string
+	stateFolder string
+	now         *time.Time
+}
+
+func newFixture(t *testing.T, gitHub *fakeGitHub) fixture {
+	t.Helper()
+	root := t.TempDir()
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	f := fixture{folder: filepath.Join(root, "data", "extensions"), stateFolder: filepath.Join(root, "state", "extensions"), now: &now}
+	config := extension.Config{
+		Program:     "{{ kebab .Name }}",
+		Executable:  "/usr/local/bin/{{ kebab .Name }}",
+		Commands:    []string{"version", "update", "extension", "help", "h"},
+		Folder:      f.folder,
+		StateFolder: f.stateFolder,
+		Platform:    "darwin-arm64",
+		Now:         func() time.Time { return *f.now },
+	}
+	if gitHub != nil {
+		config.HTTPClient, config.API = gitHub.server.Client(), gitHub.server.URL
+	}
+	f.manager = extension.NewManager(config)
+	return f
+}
+
+func (f fixture) install(t *testing.T, pin string) extension.Extension {
+	t.Helper()
+	target, r, err := f.manager.ReleaseOf(context.Background(), repository, pin)
+	require.NoError(t, err)
+	installed, err := f.manager.Install(context.Background(), target, r, nil)
+	require.NoError(t, err)
+	return installed
+}
+
+func localExtension(t *testing.T, script string) string {
+	t.Helper()
+	folder := filepath.Join(t.TempDir(), "{{ kebab .Name }}-hello")
+	require.NoError(t, os.Mkdir(folder, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "{{ kebab .Name }}-hello"), []byte(script), 0o755))
+	return folder
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	return string(data)
+}
+
+func TestManager(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("install", func(t *testing.T) {
+		t.Run("installs the binary of the latest release for the platform, and lists it with its repository and its tag", func(t *testing.T) {
+			f := newFixture(t, serveReleases(t, fakeRelease{tag: "v0.2.0", binary: "hello v0.2.0"}, fakeRelease{tag: "v0.1.0", binary: "hello v0.1.0"}))
+
+			installed := f.install(t, "")
+
+			folder := filepath.Join(f.folder, "{{ kebab .Name }}-hello")
+			expected := extension.Extension{Name: "hello", Repository: repository, Tag: "v0.2.0", Folder: folder, Executable: filepath.Join(folder, "{{ kebab .Name }}-hello")}
+			require.Equal(t, expected, installed)
+			require.Equal(t, "hello v0.2.0", readFile(t, installed.Executable))
+			listed, err := f.manager.List()
+			require.NoError(t, err)
+			require.Equal(t, []extension.Extension{expected}, listed)
+		})
+
+		t.Run("with a pin, installs the release of that tag, and keeps the pin", func(t *testing.T) {
+			f := newFixture(t, serveReleases(t, fakeRelease{tag: "v0.2.0", binary: "hello v0.2.0"}, fakeRelease{tag: "v0.1.0", binary: "hello v0.1.0"}))
+
+			installed := f.install(t, "v0.1.0")
+
+			require.Equal(t, "hello v0.1.0", readFile(t, installed.Executable))
+			found, err := f.manager.Find("hello")
+			require.NoError(t, err)
+			require.Equal(t, extension.Extension{Name: "hello", Repository: repository, Tag: "v0.1.0", Pinned: true, Folder: installed.Folder, Executable: installed.Executable}, found)
+		})
+
+		refusals := []struct {
+			name, repository, message string
+		}{
+			{name: "a repository whose name does not start with {{ kebab .Name }}- is not an extension", repository: "octo-org/hello", message: "the repository octo-org/hello is not an extension of {{ kebab .Name }}: its name must be {{ kebab .Name }}-<name>"},
+			{name: "a repository named after a command of {{ kebab .Name }} is not an extension, so that it cannot take the place of the command", repository: "octo-org/{{ kebab .Name }}-update", message: "the repository octo-org/{{ kebab .Name }}-update is not an extension of {{ kebab .Name }}: update is a command of {{ kebab .Name }}"},
+			{name: "a source that is not OWNER/REPO is refused", repository: "{{ kebab .Name }}-hello", message: `give the repository as OWNER/REPO, not "{{ kebab .Name }}-hello"`},
+			{name: "a pin that the repository has no release of names the pin and the repository", repository: repository, message: "found no release v9.9.9 of octo-org/{{ kebab .Name }}-hello"},
+		}
+		for _, refusal := range refusals {
+			t.Run(refusal.name, func(t *testing.T) {
+				gitHub := serveReleases(t, fakeRelease{tag: "v0.1.0", binary: "hello v0.1.0"})
+				f := newFixture(t, gitHub)
+
+				_, _, err := f.manager.ReleaseOf(ctx, refusal.repository, "v9.9.9")
+
+				require.ErrorContains(t, err, refusal.message)
+			})
+		}
+
+		t.Run("a repository with no release says that it has none yet", func(t *testing.T) {
+			f := newFixture(t, serveReleases(t))
+
+			_, _, err := f.manager.ReleaseOf(ctx, repository, "")
+
+			require.ErrorContains(t, err, "found no release yet of octo-org/{{ kebab .Name }}-hello")
+		})
+
+		t.Run("an extension of the same name that is installed already is refused", func(t *testing.T) {
+			f := newFixture(t, serveReleases(t, fakeRelease{tag: "v0.1.0", binary: "hello v0.1.0"}))
+			f.install(t, "")
+
+			_, _, err := f.manager.ReleaseOf(ctx, repository, "")
+
+			require.ErrorContains(t, err, "the extension hello is installed already: run {{ kebab .Name }} extension remove hello first")
+		})
+
+		t.Run("an archive that does not match its checksum installs nothing and leaves no folder", func(t *testing.T) {
+			f := newFixture(t, serveReleases(t, fakeRelease{tag: "v0.1.0", binary: "hello v0.1.0", corrupt: true}))
+			target, r, err := f.manager.ReleaseOf(ctx, repository, "")
+			require.NoError(t, err)
+
+			_, err = f.manager.Install(ctx, target, r, nil)
+
+			require.ErrorContains(t, err, "does not match its checksum")
+			_, err = f.manager.Find("hello")
+			require.ErrorIs(t, err, extension.ErrNotInstalled)
+			require.NoDirExists(t, target.Folder)
+		})
+	})
+
+	t.Run("install local", func(t *testing.T) {
+		t.Run("links the folder, and lists the extension as local with the executable file of its name", func(t *testing.T) {
+			f := newFixture(t, nil)
+			folder := localExtension(t, "#!/bin/sh\n")
+
+			installed, err := f.manager.InstallLocal(folder)
+
+			require.NoError(t, err)
+			expected := extension.Extension{Name: "hello", Folder: folder, Executable: filepath.Join(folder, "{{ kebab .Name }}-hello")}
+			require.Equal(t, expected, installed)
+			listed, err := f.manager.List()
+			require.NoError(t, err)
+			require.Equal(t, []extension.Extension{expected}, listed)
+			require.True(t, listed[0].Local())
+		})
+
+		t.Run("a folder with no executable file of its name is refused", func(t *testing.T) {
+			f := newFixture(t, nil)
+			folder := filepath.Join(t.TempDir(), "{{ kebab .Name }}-hello")
+			require.NoError(t, os.Mkdir(folder, 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(folder, "{{ kebab .Name }}-hello"), []byte("not executable"), 0o644))
+
+			_, err := f.manager.InstallLocal(folder)
+
+			require.ErrorContains(t, err, "has no executable file {{ kebab .Name }}-hello: build it there first")
+		})
+
+		t.Run("a folder whose name does not start with {{ kebab .Name }}- is refused", func(t *testing.T) {
+			f := newFixture(t, nil)
+
+			_, err := f.manager.InstallLocal(t.TempDir())
+
+			require.ErrorContains(t, err, "is not an extension of {{ kebab .Name }}: its name must be {{ kebab .Name }}-<name>")
+		})
+	})
+
+	t.Run("find", func(t *testing.T) {
+		names := map[string]string{
+			"a name that is not installed is not installed":                                "hello",
+			"a name with a path in it is not installed, so that {{ kebab .Name }} ../x runs nothing": "../extensions/{{ kebab .Name }}-hello",
+			"an empty name is not installed":                                               "",
+		}
+		for scenario, name := range names {
+			t.Run(scenario, func(t *testing.T) {
+				f := newFixture(t, nil)
+
+				_, err := f.manager.Find(name)
+
+				require.ErrorIs(t, err, extension.ErrNotInstalled)
+			})
+		}
+	})
+
+	t.Run("list", func(t *testing.T) {
+		t.Run("with no extension folder, lists no extension", func(t *testing.T) {
+			f := newFixture(t, nil)
+
+			listed, err := f.manager.List()
+
+			require.NoError(t, err)
+			require.Empty(t, listed)
+		})
+
+		t.Run("lists the extensions in the order of their names, and leaves out the files of the folder that are not extensions", func(t *testing.T) {
+			f := newFixture(t, serveReleases(t, fakeRelease{tag: "v0.1.0", binary: "hello v0.1.0"}))
+			f.install(t, "")
+			folder := filepath.Join(t.TempDir(), "{{ kebab .Name }}-greet")
+			require.NoError(t, os.Mkdir(folder, 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(folder, "{{ kebab .Name }}-greet"), []byte("#!/bin/sh\n"), 0o755))
+			_, err := f.manager.InstallLocal(folder)
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(filepath.Join(f.folder, ".DS_Store"), nil, 0o644))
+
+			listed, err := f.manager.List()
+
+			require.NoError(t, err)
+			names := []string{}
+			for _, installed := range listed {
+				names = append(names, installed.Name)
+			}
+			require.Equal(t, []string{"greet", "hello"}, names)
+		})
+	})
+
+	t.Run("upgrade", func(t *testing.T) {
+		t.Run("a newer latest release is not up to date, and its install changes the binary and the tag and keeps the extension unpinned", func(t *testing.T) {
+			gitHub := serveReleases(t, fakeRelease{tag: "v0.1.0", binary: "hello v0.1.0"})
+			f := newFixture(t, gitHub)
+			installed := f.install(t, "")
+			gitHub.publish(fakeRelease{tag: "v0.2.0", binary: "hello v0.2.0"})
+
+			check, err := f.manager.Check(ctx, installed)
+			require.NoError(t, err)
+			require.False(t, check.UpToDate)
+			upgraded, err := f.manager.Install(ctx, installed, check.Latest, nil)
+
+			require.NoError(t, err)
+			require.Equal(t, extension.Extension{Name: "hello", Repository: repository, Tag: "v0.2.0", Folder: installed.Folder, Executable: installed.Executable}, upgraded)
+			require.Equal(t, "hello v0.2.0", readFile(t, installed.Executable))
+			found, err := f.manager.Find("hello")
+			require.NoError(t, err)
+			require.Equal(t, upgraded, found)
+		})
+
+		t.Run("the latest release that is installed is up to date", func(t *testing.T) {
+			f := newFixture(t, serveReleases(t, fakeRelease{tag: "v0.1.0", binary: "hello v0.1.0"}))
+			installed := f.install(t, "")
+
+			check, err := f.manager.Check(ctx, installed)
+
+			require.NoError(t, err)
+			require.True(t, check.UpToDate)
+		})
+
+		t.Run("a failed upgrade keeps the installed binary and its manifest", func(t *testing.T) {
+			gitHub := serveReleases(t, fakeRelease{tag: "v0.1.0", binary: "hello v0.1.0"})
+			f := newFixture(t, gitHub)
+			installed := f.install(t, "")
+			gitHub.publish(fakeRelease{tag: "v0.2.0", binary: "hello v0.2.0", corrupt: true})
+			check, err := f.manager.Check(ctx, installed)
+			require.NoError(t, err)
+
+			_, err = f.manager.Install(ctx, installed, check.Latest, nil)
+
+			require.ErrorContains(t, err, "does not match its checksum")
+			require.Equal(t, "hello v0.1.0", readFile(t, installed.Executable))
+			found, err := f.manager.Find("hello")
+			require.NoError(t, err)
+			require.Equal(t, installed, found)
+		})
+	})
+
+	t.Run("remove", func(t *testing.T) {
+		t.Run("removes the folder and the state of an extension from a release", func(t *testing.T) {
+			f := newFixture(t, serveReleases(t, fakeRelease{tag: "v0.1.0", binary: "hello v0.1.0"}))
+			installed := f.install(t, "")
+			_, _, err := f.manager.NewerRelease(ctx, installed)
+			require.NoError(t, err)
+			require.DirExists(t, filepath.Join(f.stateFolder, "{{ kebab .Name }}-hello"))
+
+			err = f.manager.Remove("hello")
+
+			require.NoError(t, err)
+			require.NoDirExists(t, installed.Folder)
+			require.NoDirExists(t, filepath.Join(f.stateFolder, "{{ kebab .Name }}-hello"))
+		})
+
+		t.Run("removes only the link of a local extension, and keeps its folder", func(t *testing.T) {
+			f := newFixture(t, nil)
+			folder := localExtension(t, "#!/bin/sh\n")
+			_, err := f.manager.InstallLocal(folder)
+			require.NoError(t, err)
+
+			err = f.manager.Remove("hello")
+
+			require.NoError(t, err)
+			require.NoFileExists(t, filepath.Join(f.folder, "{{ kebab .Name }}-hello"))
+			require.FileExists(t, filepath.Join(folder, "{{ kebab .Name }}-hello"))
+		})
+
+		t.Run("a name that is not installed is not installed", func(t *testing.T) {
+			f := newFixture(t, nil)
+
+			err := f.manager.Remove("hello")
+
+			require.ErrorIs(t, err, extension.ErrNotInstalled)
+		})
+	})
+
+	t.Run("newer release", func(t *testing.T) {
+		t.Run("a newer release shows once, and another run in the next 24 hours asks GitHub nothing", func(t *testing.T) {
+			gitHub := serveReleases(t, fakeRelease{tag: "v0.1.0", binary: "hello v0.1.0"})
+			f := newFixture(t, gitHub)
+			installed := f.install(t, "")
+			gitHub.publish(fakeRelease{tag: "v0.2.0", binary: "hello v0.2.0"})
+
+			latest, newer, err := f.manager.NewerRelease(ctx, installed)
+			require.NoError(t, err)
+			require.True(t, newer)
+			require.Equal(t, "v0.2.0", latest.Tag)
+
+			*f.now = f.now.Add(23 * time.Hour)
+			asked := gitHub.requests.Load()
+			_, newer, err = f.manager.NewerRelease(ctx, installed)
+
+			require.NoError(t, err)
+			require.False(t, newer)
+			require.Equal(t, asked, gitHub.requests.Load())
+		})
+
+		t.Run("24 hours after a check, the next run asks GitHub again", func(t *testing.T) {
+			gitHub := serveReleases(t, fakeRelease{tag: "v0.1.0", binary: "hello v0.1.0"})
+			f := newFixture(t, gitHub)
+			installed := f.install(t, "")
+			gitHub.publish(fakeRelease{tag: "v0.2.0", binary: "hello v0.2.0"})
+			_, _, err := f.manager.NewerRelease(ctx, installed)
+			require.NoError(t, err)
+
+			*f.now = f.now.Add(24 * time.Hour)
+			latest, newer, err := f.manager.NewerRelease(ctx, installed)
+
+			require.NoError(t, err)
+			require.True(t, newer)
+			require.Equal(t, "v0.2.0", latest.Tag)
+		})
+
+		t.Run("the latest release that is installed is not newer", func(t *testing.T) {
+			f := newFixture(t, serveReleases(t, fakeRelease{tag: "v0.1.0", binary: "hello v0.1.0"}))
+			installed := f.install(t, "")
+
+			_, newer, err := f.manager.NewerRelease(ctx, installed)
+
+			require.NoError(t, err)
+			require.False(t, newer)
+		})
+
+		t.Run("a pinned extension asks GitHub nothing", func(t *testing.T) {
+			gitHub := serveReleases(t, fakeRelease{tag: "v0.2.0", binary: "hello v0.2.0"}, fakeRelease{tag: "v0.1.0", binary: "hello v0.1.0"})
+			f := newFixture(t, gitHub)
+			installed := f.install(t, "v0.1.0")
+			asked := gitHub.requests.Load()
+
+			_, newer, err := f.manager.NewerRelease(ctx, installed)
+
+			require.NoError(t, err)
+			require.False(t, newer)
+			require.Equal(t, asked, gitHub.requests.Load())
+		})
+
+		t.Run("a local extension asks GitHub nothing", func(t *testing.T) {
+			gitHub := serveReleases(t)
+			f := newFixture(t, gitHub)
+			installed, err := f.manager.InstallLocal(localExtension(t, "#!/bin/sh\n"))
+			require.NoError(t, err)
+
+			_, newer, err := f.manager.NewerRelease(ctx, installed)
+
+			require.NoError(t, err)
+			require.False(t, newer)
+			require.Zero(t, gitHub.requests.Load())
+		})
+	})
+
+	t.Run("command", func(t *testing.T) {
+		t.Run("runs the executable file with the arguments, and tells it that {{ kebab .Name }} at its path runs it", func(t *testing.T) {
+			f := newFixture(t, nil)
+			installed, err := f.manager.InstallLocal(localExtension(t, "#!/bin/sh\necho \"$*|${{ upper (snake .Name) }}_EXTENSION|${{ upper (snake .Name) }}_PATH\"\n"))
+			require.NoError(t, err)
+
+			out, err := f.manager.Command(installed, []string{"Ada", "Lovelace"}).Output()
+
+			require.NoError(t, err)
+			require.Equal(t, "Ada Lovelace|1|/usr/local/bin/{{ kebab .Name }}\n", string(out))
+		})
+	})
+}

@@ -1,0 +1,12 @@
+summary: Extensions of the CLI, as gh has them. An extension is a program named <cli>-<name> that the CLI installs from a GitHub release or from a folder, upgrades, and runs as <cli> <name>.
+targets: [chi-api, go, go-event-sourcing-service]
+needs: [cli]
+
+files:
+  - path: files/
+
+add_to:
+  cli.commands:
+    - code: newExtensionCommand()
+  cli.handlers:
+    - code: runExtension

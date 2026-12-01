@@ -1,0 +1,280 @@
+package extension
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"{{ option "starter.module" }}/internal/cli/release"
+)
+
+const (
+	manifestName = "manifest.json"
+	stateName    = "state.json"
+	checkEvery   = 24 * time.Hour
+)
+
+var (
+	ErrNotInstalled = errors.New("no extension of this name is installed")
+	validName       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+)
+
+type Extension struct {
+	Name       string
+	Repository string
+	Tag        string
+	Pinned     bool
+	Folder     string
+	Executable string
+}
+
+func (e Extension) Local() bool {
+	return e.Repository == ""
+}
+
+type manifest struct {
+	Repository string `json:"repository"`
+	Tag        string `json:"tag"`
+	Pinned     bool   `json:"pinned"`
+}
+
+type state struct {
+	CheckedAt time.Time `json:"checked_at"`
+}
+
+type Config struct {
+	Program     string
+	Executable  string
+	Commands    []string
+	Folder      string
+	StateFolder string
+	Platform    string
+	HTTPClient  *http.Client
+	API         string
+	Token       string
+	Now         func() time.Time
+}
+
+type Manager struct {
+	config Config
+	prefix string
+}
+
+func NewManager(config Config) *Manager {
+	return &Manager{config: config, prefix: config.Program + "-"}
+}
+
+func (m *Manager) ReleaseOf(ctx context.Context, repository, pin string) (Extension, release.Release, error) {
+	owner, repo, ok := strings.Cut(repository, "/")
+	if !ok || owner == "" || repo == "" || strings.Contains(repo, "/") {
+		return Extension{}, release.Release{}, fmt.Errorf("give the repository as OWNER/REPO, not %q", repository)
+	}
+	name, err := m.nameOf(repo, "repository "+repository)
+	if err != nil {
+		return Extension{}, release.Release{}, err
+	}
+
+	client := m.client(repository)
+	var r release.Release
+	if pin == "" {
+		r, err = client.Latest(ctx)
+	} else {
+		r, err = client.Tagged(ctx, pin)
+	}
+	if errors.Is(err, release.ErrNoRelease) {
+		return Extension{}, release.Release{}, fmt.Errorf("found no release %s of %s: it has none, or it is private and GITHUB_TOKEN is not set", or(pin, "yet"), repository)
+	}
+	if err != nil {
+		return Extension{}, release.Release{}, err
+	}
+	folder := filepath.Join(m.config.Folder, m.prefix+name)
+	return Extension{Name: name, Repository: repository, Pinned: pin != "", Folder: folder, Executable: filepath.Join(folder, m.prefix+name)}, r, nil
+}
+
+func (m *Manager) Install(ctx context.Context, target Extension, r release.Release, progress func(done, total int64)) (Extension, error) {
+	_, err := os.Stat(target.Folder)
+	added := errors.Is(err, fs.ErrNotExist)
+	if err := os.MkdirAll(target.Folder, 0o755); err != nil {
+		return Extension{}, err
+	}
+	installed, err := m.install(ctx, target, r, progress)
+	if err != nil && added {
+		_ = os.RemoveAll(target.Folder)
+	}
+	return installed, err
+}
+
+func (m *Manager) InstallLocal(folder string) (Extension, error) {
+	folder, err := filepath.Abs(folder)
+	if err != nil {
+		return Extension{}, err
+	}
+	base := filepath.Base(folder)
+	name, err := m.nameOf(base, "folder "+folder)
+	if err != nil {
+		return Extension{}, err
+	}
+	executable := filepath.Join(folder, base)
+	if info, err := os.Stat(executable); err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+		return Extension{}, fmt.Errorf("the folder %s has no executable file %s: build it there first", folder, base)
+	}
+	if err := os.MkdirAll(m.config.Folder, 0o755); err != nil {
+		return Extension{}, err
+	}
+	if err := os.Symlink(folder, filepath.Join(m.config.Folder, base)); err != nil {
+		return Extension{}, err
+	}
+	return Extension{Name: name, Folder: folder, Executable: executable}, nil
+}
+
+func (m *Manager) List() ([]Extension, error) {
+	entries, err := os.ReadDir(m.config.Folder)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var extensions []Extension
+	for _, entry := range entries {
+		name, ok := strings.CutPrefix(entry.Name(), m.prefix)
+		if !ok {
+			continue
+		}
+		found, err := m.Find(name)
+		if err != nil {
+			return nil, fmt.Errorf("read the extension %s: %w", name, err)
+		}
+		extensions = append(extensions, found)
+	}
+	return extensions, nil
+}
+
+func (m *Manager) Find(name string) (Extension, error) {
+	if !validName.MatchString(name) {
+		return Extension{}, ErrNotInstalled
+	}
+	path := filepath.Join(m.config.Folder, m.prefix+name)
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Extension{}, ErrNotInstalled
+	}
+	if err != nil {
+		return Extension{}, err
+	}
+	if info.Mode()&fs.ModeSymlink != 0 {
+		folder, err := os.Readlink(path)
+		if err != nil {
+			return Extension{}, err
+		}
+		return Extension{Name: name, Folder: folder, Executable: filepath.Join(folder, m.prefix+name)}, nil
+	}
+	data, err := os.ReadFile(filepath.Join(path, manifestName))
+	if err != nil {
+		return Extension{}, err
+	}
+	var read manifest
+	if err := json.Unmarshal(data, &read); err != nil {
+		return Extension{}, fmt.Errorf("read %s: %w", filepath.Join(path, manifestName), err)
+	}
+	return Extension{Name: name, Repository: read.Repository, Tag: read.Tag, Pinned: read.Pinned, Folder: path, Executable: filepath.Join(path, m.prefix+name)}, nil
+}
+
+func (m *Manager) Remove(name string) error {
+	if _, err := m.Find(name); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(filepath.Join(m.config.Folder, m.prefix+name)); err != nil {
+		return err
+	}
+	return os.RemoveAll(filepath.Join(m.config.StateFolder, m.prefix+name))
+}
+
+func (m *Manager) Check(ctx context.Context, installed Extension) (release.Check, error) {
+	return m.updater(m.client(installed.Repository), installed).Check(ctx, release.Releases)
+}
+
+func (m *Manager) NewerRelease(ctx context.Context, installed Extension) (release.Release, bool, error) {
+	if installed.Local() || installed.Pinned {
+		return release.Release{}, false, nil
+	}
+	folder := filepath.Join(m.config.StateFolder, m.prefix+installed.Name)
+	path := filepath.Join(folder, stateName)
+	var last state
+	if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &last) == nil && m.config.Now().Sub(last.CheckedAt) < checkEvery {
+		return release.Release{}, false, nil
+	}
+	check, err := m.Check(ctx, installed)
+	if err != nil {
+		return release.Release{}, false, err
+	}
+	data, err := json.Marshal(state{CheckedAt: m.config.Now()})
+	if err != nil {
+		return release.Release{}, false, err
+	}
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		return release.Release{}, false, err
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return release.Release{}, false, err
+	}
+	return check.Latest, !check.UpToDate, nil
+}
+
+func (m *Manager) Command(installed Extension, args []string) *exec.Cmd {
+	command := exec.Command(installed.Executable, args...)
+	variable := strings.ToUpper(strings.ReplaceAll(m.config.Program, "-", "_"))
+	command.Env = append(os.Environ(), variable+"_EXTENSION=1", variable+"_PATH="+m.config.Executable)
+	return command
+}
+
+func (m *Manager) nameOf(base, source string) (string, error) {
+	name, ok := strings.CutPrefix(base, m.prefix)
+	if !ok || !validName.MatchString(name) {
+		return "", fmt.Errorf("the %s is not an extension of %s: its name must be %s<name>", source, m.config.Program, m.prefix)
+	}
+	if slices.Contains(m.config.Commands, name) {
+		return "", fmt.Errorf("the %s is not an extension of %s: %s is a command of %s", source, m.config.Program, name, m.config.Program)
+	}
+	if _, err := m.Find(name); err == nil {
+		return "", fmt.Errorf("the extension %s is installed already: run %s extension remove %s first", name, m.config.Program, name)
+	}
+	return name, nil
+}
+
+func (m *Manager) install(ctx context.Context, target Extension, r release.Release, progress func(done, total int64)) (Extension, error) {
+	if err := m.updater(m.client(target.Repository), target).Install(ctx, r, progress); err != nil {
+		return Extension{}, err
+	}
+	target.Tag = r.Tag
+	data, err := json.MarshalIndent(manifest{Repository: target.Repository, Tag: target.Tag, Pinned: target.Pinned}, "", "  ")
+	if err != nil {
+		return Extension{}, err
+	}
+	return target, os.WriteFile(filepath.Join(target.Folder, manifestName), data, 0o644)
+}
+
+func (m *Manager) updater(client *release.Client, installed Extension) *release.Updater {
+	return release.NewUpdater(client, m.prefix+installed.Name, installed.Tag, m.config.Platform, installed.Executable)
+}
+
+func (m *Manager) client(repository string) *release.Client {
+	return release.NewClient(m.config.HTTPClient, m.config.API, repository, m.config.Token)
+}
+
+func or(value, otherwise string) string {
+	if value == "" {
+		return otherwise
+	}
+	return value
+}

@@ -154,6 +154,7 @@ feature that `check --build` tests.
 | `cli` | `chi-api`, `go`, `go-event-sourcing-service` | A command line program with releases from GoReleaser, and a command that updates it |
 | `api-auth` | `chi-api`, `go-event-sourcing-service` | A check of an API key or of an OAuth access token on each protected route of the API |
 | `cli-auth` | `chi-api`, `go-event-sourcing-service` | The credential in each request of the CLI, in the method of `api-auth`: the API key, which `store-key` keeps in the OS credential store, or the access token of a login at the issuer. It needs `cli` and `api-auth` |
+| `cli-extensions` | `chi-api`, `go`, `go-event-sourcing-service` | Extensions of the CLI, as `gh` has them: programs named `<cli>-<name>` that `<cli> extension` installs from a GitHub release or from a folder, upgrades and removes, and that `<cli> <name>` runs. `docs/cli-extensions.md` of the repo explains the code with diagrams. It needs `cli` |
 | `process-manager` | `go-event-sourcing-service` | The example of a process manager, a payment to another bank, with fakes of its outside systems |
 | `push` | `go-event-sourcing-service` | The WebSocket route `/api/ws` of the API, which sends each new event of the service to its clients. The option `delivery` reads the events from the notifications of Postgres (`pg-notify`) or from NATS (`nats`) |
 | `oban` | `phoenix` | Oban jobs in Postgres, and a `Jobs` module that adds a job from a struct in a `Multi`. It adds Oban to six files that `mix phx.new` writes |

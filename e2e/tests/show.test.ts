@@ -16,7 +16,7 @@ describe('feature-compose show', () => {
     expect(starter.folders.go.after_render[0]).toBe('go mod tidy')
     expect(catalog.features['hpcsc/cli-auth'].needs).toEqual({ 'hpcsc/cli': {}, 'hpcsc/api-auth': {} })
     expect(catalog.features['hpcsc/cli-auth'].options).toEqual({ 'store-key': { default: 'false', pattern: '', values: ['true', 'false'], when: 'api-auth.method == "api-key"' } })
-    expect(Object.keys(catalog.features['hpcsc/cli'].extension_points)).toEqual(['cli.commands'])
+    expect(Object.keys(catalog.features['hpcsc/cli'].extension_points)).toEqual(['cli.commands', 'cli.handlers'])
     expect(readdirSync(dir)).toEqual([])
   })
 
@@ -49,7 +49,7 @@ describe('feature-compose show', () => {
 })
 
 describe('feature-compose show in a terminal', () => {
-  const rowsOfTheWholeTree = 73
+  const rowsOfTheWholeTree = 79
 
   it('opens the tree with each starter open and the details of the first starter, chi-api, and filters it with /', async () => {
     const dir = scratchDir()
@@ -103,7 +103,7 @@ describe('feature-compose show in a terminal', () => {
 
   it('shows the details of cli-auth when j selects it, and h selects its group', async () => {
     const dir = scratchDir()
-    const session = await openCli(dir, ['show', 'go-event-sourcing-service'])
+    const session = await openCli(dir, ['show', 'go-event-sourcing-service'], {}, rowsOfTheWholeTree)
 
     await session.waitForText('└─ push', { timeout: 15_000 })
     for (let i = 0; i < 4; i++) {
@@ -126,7 +126,7 @@ describe('feature-compose show in a terminal', () => {
     const session = await openCli(dir, ['show', 'go-event-sourcing-service'], {}, rowsOfTheWholeTree)
 
     await session.waitForText('└─ use_cases.handlers', { timeout: 15_000 })
-    for (let i = 0; i < 11; i++) {
+    for (let i = 0; i < 12; i++) {
       await session.press('j')
     }
     await session.waitForText('╭─ api.middleware ')

@@ -163,6 +163,24 @@ describe('{{ kebab .Name }} extension', () => {
     expect(run.stdout).toContain('v0.1.0|')
   })
 
+  it('keeps an extension with a broken manifest.json usable: it runs and shows in the list, its upgrade names the fix, and remove removes it', async () => {
+    const gitHub = await fakeGitHub('v0.1.0')
+    const env = home(gitHub.api)
+    await runCli(scratchDir(), ['extension', 'install', repository], env)
+    writeFileSync(join(env.XDG_DATA_HOME, '{{ kebab .Name }}', 'extensions', binary, 'manifest.json'), '{')
+
+    const run = await runCli(scratchDir(), ['hello'], env)
+    const list = await runCli(scratchDir(), ['extension', 'list'], env)
+    const upgrade = await runCli(scratchDir(), ['extension', 'upgrade', 'hello'], env)
+    const remove = await runCli(scratchDir(), ['extension', 'remove', 'hello'], env)
+
+    expect(run.stdout).toContain('v0.1.0|')
+    expect(list.stdout).toContain('manifest.json is broken (')
+    expect(upgrade.status).toBe(1)
+    expect(upgrade.stderr).toContain('[hello]: its manifest.json is broken, so remove it and install it again: ')
+    expect(remove.stdout).toBe('Removed the extension hello.\n')
+  })
+
   it('refuses an extension named after a command of {{ kebab .Name }}, so that it cannot take the place of the command', async () => {
     const result = await runCli(scratchDir(), ['extension', 'install', 'octo-org/{{ kebab .Name }}-update'], home())
 

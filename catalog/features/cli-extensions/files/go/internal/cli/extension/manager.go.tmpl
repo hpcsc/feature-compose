@@ -30,17 +30,15 @@ var (
 )
 
 type Extension struct {
-	Name       string
-	Repository string
-	API        string
-	Tag        string
-	Pinned     bool
-	Folder     string
-	Executable string
-}
-
-func (e Extension) Local() bool {
-	return e.Repository == ""
+	Name          string
+	Repository    string
+	API           string
+	Tag           string
+	Pinned        bool
+	Local         bool
+	Folder        string
+	Executable    string
+	ManifestError error
 }
 
 type manifest struct {
@@ -136,7 +134,7 @@ func (m *Manager) InstallLocal(folder string) (Extension, error) {
 	if err := os.Symlink(folder, filepath.Join(m.config.Folder, base)); err != nil {
 		return Extension{}, err
 	}
-	return Extension{Name: name, Folder: folder, Executable: executable}, nil
+	return Extension{Name: name, Local: true, Folder: folder, Executable: executable}, nil
 }
 
 func (m *Manager) List() ([]Extension, error) {
@@ -179,17 +177,31 @@ func (m *Manager) Find(name string) (Extension, error) {
 		if err != nil {
 			return Extension{}, err
 		}
-		return Extension{Name: name, Folder: folder, Executable: filepath.Join(folder, m.prefix+name)}, nil
+		return Extension{Name: name, Local: true, Folder: folder, Executable: filepath.Join(folder, m.prefix+name)}, nil
 	}
-	data, err := os.ReadFile(filepath.Join(path, manifestName))
+	found := Extension{Name: name, Folder: path, Executable: filepath.Join(path, m.prefix+name)}
+	read, err := readManifest(filepath.Join(path, manifestName))
 	if err != nil {
-		return Extension{}, err
+		found.ManifestError = err
+		return found, nil
+	}
+	found.Repository, found.API, found.Tag, found.Pinned = read.Repository, or(read.API, m.config.API), read.Tag, read.Pinned
+	return found, nil
+}
+
+func readManifest(path string) (manifest, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return manifest{}, err
 	}
 	var read manifest
 	if err := json.Unmarshal(data, &read); err != nil {
-		return Extension{}, fmt.Errorf("read %s: %w", filepath.Join(path, manifestName), err)
+		return manifest{}, fmt.Errorf("read %s: %w", path, err)
 	}
-	return Extension{Name: name, Repository: read.Repository, API: or(read.API, m.config.API), Tag: read.Tag, Pinned: read.Pinned, Folder: path, Executable: filepath.Join(path, m.prefix+name)}, nil
+	if read.Repository == "" {
+		return manifest{}, fmt.Errorf("%s names no repository", path)
+	}
+	return read, nil
 }
 
 func (m *Manager) Remove(name string) error {
@@ -203,6 +215,9 @@ func (m *Manager) Remove(name string) error {
 }
 
 func (m *Manager) Check(ctx context.Context, installed Extension) (release.Check, error) {
+	if installed.ManifestError != nil {
+		return release.Check{}, fmt.Errorf("its manifest.json is broken, so remove it and install it again: %w", installed.ManifestError)
+	}
 	check, err := m.updater(m.client(installed.API, installed.Repository), installed).Check(ctx, release.Releases)
 	if errors.Is(err, release.ErrNoRelease) {
 		return release.Check{}, fmt.Errorf("found no release of %s at %s: it has none, or it is private and needs GITHUB_API_URL=%s with a token of that API in GITHUB_TOKEN", installed.Repository, installed.API, installed.API)
@@ -211,7 +226,7 @@ func (m *Manager) Check(ctx context.Context, installed Extension) (release.Check
 }
 
 func (m *Manager) NewerRelease(ctx context.Context, installed Extension) (release.Release, bool, error) {
-	if installed.Local() || installed.Pinned {
+	if installed.Local || installed.Pinned || installed.ManifestError != nil {
 		return release.Release{}, false, nil
 	}
 	folder := filepath.Join(m.config.StateFolder, m.prefix+installed.Name)

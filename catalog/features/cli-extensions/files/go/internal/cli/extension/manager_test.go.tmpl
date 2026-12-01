@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -204,6 +205,17 @@ func (f fixture) install(t *testing.T, pin string) extension.Extension {
 	return installed
 }
 
+func (f fixture) brokenExtension(t *testing.T, manifest string) string {
+	t.Helper()
+	folder := filepath.Join(f.folder, "{{ kebab .Name }}-hello")
+	require.NoError(t, os.MkdirAll(folder, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "{{ kebab .Name }}-hello"), []byte("#!/bin/sh\necho \"the binary runs\"\n"), 0o755))
+	if manifest != "" {
+		require.NoError(t, os.WriteFile(filepath.Join(folder, "manifest.json"), []byte(manifest), 0o644))
+	}
+	return folder
+}
+
 func localExtension(t *testing.T, script string) string {
 	t.Helper()
 	folder := filepath.Join(t.TempDir(), "{{ kebab .Name }}-hello")
@@ -308,12 +320,11 @@ func TestManager(t *testing.T) {
 			installed, err := f.manager.InstallLocal(folder)
 
 			require.NoError(t, err)
-			expected := extension.Extension{Name: "hello", Folder: folder, Executable: filepath.Join(folder, "{{ kebab .Name }}-hello")}
+			expected := extension.Extension{Name: "hello", Local: true, Folder: folder, Executable: filepath.Join(folder, "{{ kebab .Name }}-hello")}
 			require.Equal(t, expected, installed)
 			listed, err := f.manager.List()
 			require.NoError(t, err)
 			require.Equal(t, []extension.Extension{expected}, listed)
-			require.True(t, listed[0].Local())
 		})
 
 		t.Run("a folder with no executable file of its name is refused", func(t *testing.T) {
@@ -393,6 +404,94 @@ func TestManager(t *testing.T) {
 
 			require.NoError(t, err)
 			require.Equal(t, f.config.API, found.API)
+		})
+	})
+
+	t.Run("broken manifest", func(t *testing.T) {
+		t.Run("an extension with no manifest.json is still installed, with the error of its manifest, and its binary still runs", func(t *testing.T) {
+			f := newFixture(t, nil)
+			folder := f.brokenExtension(t, "")
+
+			found, err := f.manager.Find("hello")
+
+			require.NoError(t, err)
+			require.ErrorIs(t, found.ManifestError, fs.ErrNotExist)
+			require.Equal(t, filepath.Join(folder, "{{ kebab .Name }}-hello"), found.Executable)
+			out, err := f.manager.Command(found, nil).Output()
+			require.NoError(t, err)
+			require.Equal(t, "the binary runs\n", string(out))
+		})
+
+		manifests := map[string]string{
+			"a manifest.json that does not parse is broken":      "{",
+			"a manifest.json that names no repository is broken": `{"tag":"v0.1.0"}`,
+		}
+		for scenario, manifest := range manifests {
+			t.Run(scenario, func(t *testing.T) {
+				f := newFixture(t, nil)
+				f.brokenExtension(t, manifest)
+
+				found, err := f.manager.Find("hello")
+
+				require.NoError(t, err)
+				require.ErrorContains(t, found.ManifestError, filepath.Join(f.folder, "{{ kebab .Name }}-hello", "manifest.json"))
+			})
+		}
+
+		t.Run("list lists an extension with a broken manifest, with its error, and the other extensions", func(t *testing.T) {
+			f := newFixture(t, nil)
+			f.brokenExtension(t, "{")
+			folder := filepath.Join(t.TempDir(), "{{ kebab .Name }}-greet")
+			require.NoError(t, os.Mkdir(folder, 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(folder, "{{ kebab .Name }}-greet"), []byte("#!/bin/sh\n"), 0o755))
+			_, err := f.manager.InstallLocal(folder)
+			require.NoError(t, err)
+
+			listed, err := f.manager.List()
+
+			require.NoError(t, err)
+			broken := map[string]bool{}
+			for _, installed := range listed {
+				broken[installed.Name] = installed.ManifestError != nil
+			}
+			require.Equal(t, map[string]bool{"greet": false, "hello": true}, broken)
+		})
+
+		t.Run("remove removes an extension with a broken manifest", func(t *testing.T) {
+			f := newFixture(t, nil)
+			folder := f.brokenExtension(t, "{")
+
+			err := f.manager.Remove("hello")
+
+			require.NoError(t, err)
+			require.NoDirExists(t, folder)
+		})
+
+		t.Run("a check of an extension with a broken manifest names the fix, and asks GitHub nothing", func(t *testing.T) {
+			gitHub := serveReleases(t, fakeRelease{tag: "v0.1.0", binary: "hello v0.1.0"})
+			f := newFixture(t, gitHub)
+			f.brokenExtension(t, "{")
+			found, err := f.manager.Find("hello")
+			require.NoError(t, err)
+
+			_, err = f.manager.Check(ctx, found)
+
+			require.ErrorContains(t, err, "its manifest.json is broken, so remove it and install it again: ")
+			require.Zero(t, gitHub.requests.Load())
+		})
+
+		t.Run("an extension with a broken manifest gives no newer release, and asks GitHub nothing", func(t *testing.T) {
+			gitHub := serveReleases(t, fakeRelease{tag: "v0.1.0", binary: "hello v0.1.0"})
+			f := newFixture(t, gitHub)
+			f.brokenExtension(t, "")
+			found, err := f.manager.Find("hello")
+			require.NoError(t, err)
+
+			_, newer, err := f.manager.NewerRelease(ctx, found)
+
+			require.NoError(t, err)
+			require.False(t, newer)
+			require.Zero(t, gitHub.requests.Load())
 		})
 	})
 

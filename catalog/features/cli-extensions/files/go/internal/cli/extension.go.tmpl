@@ -104,8 +104,11 @@ func listExtensions(_ context.Context, cmd *cli.Command) error {
 	}
 	for _, installed := range extensions {
 		source, version := installed.Repository, installed.Tag
-		if installed.Local() {
+		switch {
+		case installed.Local:
 			source, version = installed.Folder, "local"
+		case installed.ManifestError != nil:
+			source, version = installed.Folder, fmt.Sprintf("manifest.json is broken (%s); remove it and install it again", installed.ManifestError)
 		}
 		if installed.Pinned {
 			version += " (pinned)"
@@ -156,7 +159,7 @@ func upgradeExtensions(ctx context.Context, cmd *cli.Command) error {
 func upgradeExtension(ctx context.Context, cmd *cli.Command, manager *extension.Manager, installed extension.Extension) error {
 	out := cmd.Root().Writer
 	switch {
-	case installed.Local():
+	case installed.Local:
 		_, err := fmt.Fprintf(out, "[%s]: a local extension; build it again in %s\n", installed.Name, installed.Folder)
 		return err
 	case installed.Pinned:

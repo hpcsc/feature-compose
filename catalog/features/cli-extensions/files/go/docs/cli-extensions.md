@@ -118,6 +118,17 @@ or from the name of the folder:
 | `{{ kebab .Name }} extension upgrade` | `pinned`, then `repository`, `api` and `tag`. After the upgrade, it writes the new tag. |
 | `{{ kebab .Name }} extension install` and `remove` | Only whether the extension is installed |
 
+When `manifest.json` is missing or broken, or names no repository, `Manager.Find` still gives the extension, with
+the error in `ManifestError`. So the extension stays usable, and a remove can clean it up:
+
+| Command | With a broken manifest |
+| --- | --- |
+| `{{ kebab .Name }} hello` | Runs the binary, and gives no update notice |
+| `{{ kebab .Name }} extension list` | Lists the extension with the error, and lists the other extensions as usual |
+| `{{ kebab .Name }} extension upgrade` | Fails for this extension, and names the fix: remove it and install it again |
+| `{{ kebab .Name }} extension remove` | Removes the extension |
+| `{{ kebab .Name }} extension install` | Refuses the name until a remove, as for each installed extension |
+
 ### Run an Extension
 
 ```mermaid
@@ -200,6 +211,7 @@ flowchart TD
     local -->|"no"| pinned{"Pinned?"}
     pinned -->|"yes"| skipPinned["Report: pinned to its tag"]
     pinned -->|"no"| check["Manager.Check: the latest release and the tag of manifest.json"]
+    check -->|"manifest.json is broken"| broken["Fail: remove it and install it again"]
     check --> same{"Same tag, and no --force?"}
     same -->|"yes"| upToDate["Report: the latest release"]
     same -->|"no"| dryRun{"--dry-run?"}
@@ -217,7 +229,7 @@ flowchart TD
     notice["updateNotice"] --> off{"{{ upper (snake .Name) }}_NO_EXTENSION_UPDATE_NOTIFIER or CI set, or stderr not a terminal?"}
     off -->|"yes"| none["No notice, no request"]
     off -->|"no"| newer["Manager.NewerRelease"]
-    newer --> kind{"From a folder, or pinned?"}
+    newer --> kind{"From a folder, pinned, or with a broken manifest.json?"}
     kind -->|"yes"| none
     kind -->|"no"| recent{"state.json: a check in the last 24 hours?"}
     recent -->|"yes"| none

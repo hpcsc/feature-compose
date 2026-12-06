@@ -10,7 +10,7 @@ defmodule Mix.Tasks.Xref.Layers do
     inbound: [{{ $module }}Web, {{ $module }}.Adapters.Inbound],
     outbound: [{{ $module }}.Adapters.Outbound],
     use_cases: [{{ $module }}.UseCases.Borrowing],
-    contexts: [{{ $module }}.Loans, {{ $module }}.Catalog, {{ $module }}.Members],
+    contexts: [{{ $module }}.Loans, {{ $module }}.Catalog, {{ $module }}.Members{{ range items "layers.contexts" }}, {{ $module }}.{{ .module }}{{ end }}],
     base: [{{ $module }}.Scope, {{ $module }}.Repo, {{ $module }}.PubSub{{ range items "layers.base" }}, {{ $module }}.{{ .module }}{{ end }}]
   ]
 
@@ -18,7 +18,7 @@ defmodule Mix.Tasks.Xref.Layers do
 
   @may_use [outbound: [:base]]
 
-  @composition_root [{{ $module }}.Application]
+  @composition_root [{{ $module }}.Application{{ range items "layers.composition_root" }}, {{ $module }}.{{ .module }}{{ end }}]
 
   @impl Mix.Task
   def run(_args) do

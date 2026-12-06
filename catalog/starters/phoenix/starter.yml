@@ -40,6 +40,16 @@ extension_points:
     file: app/lib/mix/tasks/xref.layers.ex
     item: [module]
 
+  layers.contexts:
+    summary: A context at the bottom of the contexts in the layer list, as its name under the module of the app. It can use the base and the contexts of the items after it.
+    file: app/lib/mix/tasks/xref.layers.ex
+    item: [module]
+
+  layers.composition_root:
+    summary: A module of the composition root, as its name under the module of the app. It starts processes, so it can use any module, and the lint skips it.
+    file: app/lib/mix/tasks/xref.layers.ex
+    item: [module]
+
   mix.deps:
     summary: A dependency of the app, as a tuple of deps in mix.exs.
     file: app/mix.exs
@@ -66,6 +76,38 @@ extension_points:
     separator: ","
     insert: "{{ .step }}"
 
+  mix.ecto_setup:
+    summary: A step of mix ecto.setup, as a quoted mix task. It runs after the migrations and before the seed data. mix setup runs it too.
+    file: app/mix.exs
+    item: [step]
+    language: elixir
+    rule:
+      pattern: '"run priv/repo/seeds.exs"'
+      inside:
+        pattern:
+          context: '["ecto.setup": [$$$STEPS]]'
+          selector: pair
+        stopBy: end
+    before: match
+    separator: ","
+    insert: "{{ .step }}"
+
+  mix.ecto_reset:
+    summary: A step of mix ecto.reset, as a quoted mix task. It runs after ecto.drop and before ecto.setup.
+    file: app/mix.exs
+    item: [step]
+    language: elixir
+    rule:
+      pattern: '"ecto.setup"'
+      inside:
+        pattern:
+          context: '["ecto.reset": [$$$STEPS]]'
+          selector: pair
+        stopBy: end
+    before: match
+    separator: ","
+    insert: "{{ .step }}"
+
   config.blocks:
     summary: A config call of config/config.exs, for each environment. It goes after the config of Phoenix and before import_config.
     file: app/config/config.exs
@@ -82,6 +124,24 @@ extension_points:
     language: elixir
     pattern: 'config :{{ option "starter.app" }}, {{ pascal (option "starter.app") }}.Repo, $$$OPTIONS'
     after: match
+    insert: "\n{{ .block }}"
+
+  config.dev_blocks:
+    summary: A config call of config/dev.exs. It goes after the config of the Repo.
+    file: app/config/dev.exs
+    item: [block]
+    language: elixir
+    pattern: 'config :{{ option "starter.app" }}, {{ pascal (option "starter.app") }}.Repo, $$$OPTIONS'
+    after: match
+    insert: "\n{{ .block }}"
+
+  config.runtime_blocks:
+    summary: Code at the end of the block for the prod environment in config/runtime.exs, such as a config call that reads an environment variable.
+    file: app/config/runtime.exs
+    item: [block]
+    language: elixir
+    pattern: if config_env() == :prod do $$$BODY end
+    after: BODY
     insert: "\n{{ .block }}"
 
   repo.dev_options:

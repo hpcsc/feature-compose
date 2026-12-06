@@ -46,11 +46,11 @@ counts too.
 | Inbound adapters | `{{ $module }}Web`, `Adapters.Inbound` | Code that the outside starts. Each event of a LiveView calls one use case or one context function. |
 | Outbound adapters | `Adapters.Outbound` | Code that the app starts. An adapter implements a port of the app, and it uses nothing else in the app except the base. |
 | Use cases | `Borrowing` | Modules that each run one use case over more than one context |
-| Contexts | `Loans`, `Catalog`, `Members` | Subjects. Each one owns its tables and the rules for them. |
+| Contexts | `Loans`, `Catalog`, `Members`{{ range items "layers.contexts" }}, `{{ .module }}`{{ end }} | Subjects. Each one owns its tables and the rules for them. |
 | Base | `Scope`, `Repo`, `PubSub`{{ range items "layers.base" }}, `{{ .module }}`{{ end }} | Values, the identity of the caller, and the tools that write to the database |
 
-`{{ $module }}.Application` and `config/` form the composition root. `{{ $module }}.Application`
-starts all the processes, so it can use any module, and the lint skips it.
+`config/` and these modules form the composition root: `{{ $module }}.Application`{{ range items "layers.composition_root" }}, `{{ $module }}.{{ .module }}`{{ end }}.
+Each module of the composition root starts processes, so it can use any module, and the lint skips it.
 
 ### The Rules
 

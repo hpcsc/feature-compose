@@ -1,0 +1,16 @@
+{{- $module := pascal (option "starter.app") -}}
+defmodule {{ $module }}.Repo.Migrations.CreateOpenHolds do
+  use Ecto.Migration
+
+  def change do
+    create table(:open_holds, primary_key: false) do
+      add :id, :binary_id, primary_key: true
+      add :member_id, :bigint, null: false
+      add :book_id, :bigint, null: false
+      add :placed_at, :utc_datetime, null: false
+      add :placed_by, :string, null: false
+    end
+
+    create index(:open_holds, [:member_id])
+  end
+end

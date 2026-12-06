@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        features: ['', '--feature oban']
+        features: ['', '--feature oban', '--feature commanded']
     services:
       db:
         image: postgres:17.6-alpine

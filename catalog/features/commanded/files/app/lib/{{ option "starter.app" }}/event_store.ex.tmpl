@@ -1,0 +1,4 @@
+{{- $module := pascal (option "starter.app") -}}
+defmodule {{ $module }}.EventStore do
+  use EventStore, otp_app: :{{ option "starter.app" }}
+end

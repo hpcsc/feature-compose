@@ -1,0 +1,132 @@
+summary: Event sourcing with Commanded and an event store in Postgres, and the sample context Holds, whose aggregate decides and whose projector writes a read table.
+targets: [phoenix]
+
+files:
+  - path: files/
+
+extension_points:
+  commanded.routers:
+    summary: The router of a context, as its name under the module of the app. The Commanded application dispatches each command of the router.
+    file: app/lib/{{ option "starter.app" }}/event_sourcing.ex
+    item: [module]
+
+  commanded.handlers:
+    summary: An event handler, a projector or a process manager, as its name under the module of the app. The supervisor starts it after the Commanded application, and gives it the Commanded application in the option application.
+    file: app/lib/{{ option "starter.app" }}/event_sourcing/supervisor.ex
+    item: [module]
+
+add_to:
+  commanded.routers:
+    - module: Holds.Router
+  commanded.handlers:
+    - module: Holds.OpenHolds
+  mix.deps:
+    - dep: '{:commanded, "~> 1.4"}'
+    - dep: '{:commanded_eventstore_adapter, "~> 1.4"}'
+    - dep: '{:eventstore, "~> 1.4"}'
+    - dep: '{:commanded_ecto_projections, "~> 1.4"}'
+  mix.ecto_setup:
+    - step: '"event_store.create"'
+    - step: '"event_store.init"'
+  mix.ecto_reset:
+    - step: '"event_store.drop"'
+  config.blocks:
+    - block: |-
+        config :{{ option "starter.app" }}, event_stores: [{{ pascal (option "starter.app") }}.EventStore]
+
+        config :{{ option "starter.app" }}, {{ pascal (option "starter.app") }}.EventStore,
+          serializer: Commanded.Serialization.JsonSerializer
+
+        config :{{ option "starter.app" }}, {{ pascal (option "starter.app") }}.EventSourcing,
+          event_store: [
+            adapter: Commanded.EventStore.Adapters.EventStore,
+            event_store: {{ pascal (option "starter.app") }}.EventStore
+          ],
+          pubsub: :local,
+          registry: :local
+
+        config :{{ option "starter.app" }}, {{ pascal (option "starter.app") }}.Commands,
+          application: {{ pascal (option "starter.app") }}.EventSourcing
+  config.dev_blocks:
+    - block: |-
+        config :{{ option "starter.app" }}, {{ pascal (option "starter.app") }}.EventStore,
+          username: "postgres",
+          password: "postgres",
+          hostname: "localhost",
+          database: "{{ option "starter.app" }}_eventstore_dev",
+          port: 5444
+  config.test_blocks:
+    - block: |-
+        config :{{ option "starter.app" }}, {{ pascal (option "starter.app") }}.EventSourcing,
+          event_store: [
+            adapter: Commanded.EventStore.Adapters.InMemory,
+            serializer: Commanded.Serialization.JsonSerializer
+          ]
+
+        config :{{ option "starter.app" }}, {{ pascal (option "starter.app") }}.EventSourcing.Supervisor, start: false
+  config.runtime_blocks:
+    - block: |-
+        event_store_url =
+          System.get_env("EVENT_STORE_URL") ||
+            raise """
+            environment variable EVENT_STORE_URL is missing.
+            For example: postgres://USER:PASS@HOST/DATABASE
+            """
+
+        config :{{ option "starter.app" }}, {{ pascal (option "starter.app") }}.EventStore,
+          url: event_store_url,
+          pool_size: String.to_integer(System.get_env("EVENT_STORE_POOL_SIZE") || "10")
+  application.children:
+    - child: '{ {{ pascal (option "starter.app") }}.EventSourcing.Supervisor, Application.get_env(:{{ option "starter.app" }}, {{ pascal (option "starter.app") }}.EventSourcing.Supervisor, [])}'
+  layers.base:
+    - module: EventStore
+    - module: Commands
+  layers.contexts:
+    - module: Holds
+  layers.composition_root:
+    - module: EventSourcing
+    - module: EventSourcing.Supervisor
+  readme.sections:
+    - text: |-
+        ## Event Sourcing
+
+        A context can keep its data as events in place of rows. `Holds` is the sample: a member
+        places a hold on a book, and the staff can cancel it. The events go to a stream in a
+        separate database, through [Commanded](https://commanded.hexdocs.pm) and
+        [EventStore](https://eventstore.hexdocs.pm). `mix setup` creates and initializes it.
+
+        | Part | Layer | In the sample |
+        |---|---|---|
+        | The event store | Base | `EventStore`. It stores events, as `Repo` stores rows. |
+        | The dispatch of a command | Base | `Commands.dispatch/2`. It reads the Commanded application from `config/`, so no context names it. |
+        | The Commanded application | Composition root | `EventSourcing`. It names the router of each context. |
+        | The handlers | Composition root | `EventSourcing.Supervisor` starts the Commanded application, and then each projector, handler and process manager. |
+        | The aggregate | Context | `Holds.Hold`. `execute/2` decides and `apply/2` changes the state. Both are pure functions. |
+        | The commands and the router | Context | `Holds.Commands` and `Holds.Router`. Only the context that owns a stream dispatches commands to it. |
+        | The events | Context | `Holds.Events`. A module of a higher layer that matches on an event needs the event in the exports of the layer list. |
+        | A projector and its table | Context | `Holds.OpenHolds` writes the table `open_holds`. Only the projector writes the table, and `Holds.list_open_for_member/1` reads it. |
+        | A process manager over more than one context | Use case | The sample has none. |
+        | A handler that calls an outside service | Inbound adapter | The sample has none. The stream starts it, as the queue starts a worker. |
+
+        The five steps of a use case change in an event-sourced context:
+
+        | Step | In an event-sourced context |
+        |---|---|
+        | 1. Check the input | The top module of the context casts the params, as `Holds.place/3` does with `Holds.PlaceRequest`. |
+        | 2. Load the facts | Commanded loads the aggregate from its stream. The aggregate runs one command at a time, and the append checks the version of the stream. |
+        | 3. Decide | `execute/2` of the aggregate. The time is a field of the command, so `execute/2` reads no clock. |
+        | 4. Write | Commanded appends the events that `execute/2` returns. |
+        | 5. Publish | Each handler and projector reads the stream after the append. A handler must be safe to run again. |
+
+        - **An event-sourced context cannot join a `Multi`.** The process of the aggregate appends the
+          events, and a transaction of `Repo` belongs to one process. A workflow over an event-sourced
+          context and another context is a process manager, and the two contexts agree later.
+        - **The context waits for its projectors.** `Holds` dispatches with `consistency: :strong`, and
+          `Holds.OpenHolds` declares `consistency: :strong`. So a page that reads `open_holds` after
+          `Holds.place/3` sees the new hold.
+        - **The tests use an event store in memory.** `config/test.exs` stops the `Application` of the app from the
+          start of `EventSourcing.Supervisor`. Each test that dispatches a command starts the
+          supervisor with `start_supervised!/1`, so its event store starts empty. Such a test cannot be
+          `async`, because its projector writes through the shared connection of the SQL sandbox.
+        - **A test of an aggregate needs no event store.** It calls `execute/2` and `apply/2`, as
+          `Holds.HoldTest` does.

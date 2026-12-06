@@ -1,0 +1,18 @@
+{{- $module := pascal (option "starter.app") -}}
+defmodule {{ $module }}.Holds.PlaceRequest do
+  use Ecto.Schema
+  import Ecto.Changeset
+
+  @primary_key false
+  embedded_schema do
+    field :member_id, :id
+    field :book_id, :id
+  end
+
+  def cast(params) do
+    %__MODULE__{}
+    |> cast(params, [:member_id, :book_id])
+    |> validate_required([:member_id, :book_id])
+    |> apply_action(:insert)
+  end
+end

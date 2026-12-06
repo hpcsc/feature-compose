@@ -1,0 +1,38 @@
+{{- $module := pascal (option "starter.app") -}}
+defmodule {{ $module }}.Holds.Hold do
+  alias {{ $module }}.Holds.Commands.CancelHold
+  alias {{ $module }}.Holds.Commands.PlaceHold
+  alias {{ $module }}.Holds.Events.HoldCancelled
+  alias {{ $module }}.Holds.Events.HoldPlaced
+
+  defstruct [:id, :status]
+
+  def execute(%__MODULE__{id: nil}, %PlaceHold{} = command) do
+    %HoldPlaced{
+      hold_id: command.hold_id,
+      member_id: command.member_id,
+      book_id: command.book_id,
+      placed_at: command.placed_at,
+      placed_by: command.placed_by
+    }
+  end
+
+  def execute(%__MODULE__{}, %PlaceHold{}), do: {:error, :hold_exists}
+
+  def execute(%__MODULE__{id: nil}, %CancelHold{}), do: {:error, :hold_not_found}
+
+  def execute(%__MODULE__{status: :cancelled}, %CancelHold{}), do: {:error, :hold_cancelled}
+
+  def execute(%__MODULE__{status: :placed} = hold, %CancelHold{} = command) do
+    %HoldCancelled{
+      hold_id: hold.id,
+      cancelled_at: command.cancelled_at,
+      cancelled_by: command.cancelled_by
+    }
+  end
+
+  def apply(%__MODULE__{} = hold, %HoldPlaced{} = placed),
+    do: %{hold | id: placed.hold_id, status: :placed}
+
+  def apply(%__MODULE__{} = hold, %HoldCancelled{}), do: %{hold | status: :cancelled}
+end

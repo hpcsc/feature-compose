@@ -1,0 +1,12 @@
+{{- $module := pascal (option "starter.app") -}}
+defmodule {{ $module }}.Holds.OpenHold do
+  use Ecto.Schema
+
+  @primary_key {:id, :binary_id, autogenerate: false}
+  schema "open_holds" do
+    field :member_id, :id
+    field :book_id, :id
+    field :placed_at, :utc_datetime
+    field :placed_by, :string
+  end
+end

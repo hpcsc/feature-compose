@@ -1,0 +1,7 @@
+{{- $module := pascal (option "starter.app") -}}
+defmodule {{ $module }}.EventSourcing do
+  use Commanded.Application, otp_app: :{{ option "starter.app" }}
+{{ range items "commanded.routers" }}
+  router({{ $module }}.{{ .module }})
+{{- end }}
+end

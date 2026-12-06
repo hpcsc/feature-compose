@@ -1,0 +1,13 @@
+{{- $module := pascal (option "starter.app") -}}
+defmodule {{ $module }}.Holds.Events.HoldCancelled do
+  @derive Jason.Encoder
+  @enforce_keys [:hold_id, :cancelled_at, :cancelled_by]
+  defstruct [:hold_id, :cancelled_at, :cancelled_by]
+
+  defimpl Commanded.Serialization.JsonDecoder do
+    def decode(%{cancelled_at: cancelled_at} = event) do
+      {:ok, cancelled_at, 0} = DateTime.from_iso8601(cancelled_at)
+      %{event | cancelled_at: cancelled_at}
+    end
+  end
+end

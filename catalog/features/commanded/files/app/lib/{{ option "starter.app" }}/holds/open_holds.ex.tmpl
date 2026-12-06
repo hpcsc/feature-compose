@@ -1,0 +1,28 @@
+{{- $module := pascal (option "starter.app") -}}
+defmodule {{ $module }}.Holds.OpenHolds do
+  use Commanded.Projections.Ecto,
+    repo: {{ $module }}.Repo,
+    name: "Holds.OpenHolds",
+    consistency: :strong
+
+  import Ecto.Query
+
+  alias Ecto.Multi
+  alias {{ $module }}.Holds.Events.HoldCancelled
+  alias {{ $module }}.Holds.Events.HoldPlaced
+  alias {{ $module }}.Holds.OpenHold
+
+  project(%HoldPlaced{} = placed, fn multi ->
+    Multi.insert(multi, :open_hold, %OpenHold{
+      id: placed.hold_id,
+      member_id: placed.member_id,
+      book_id: placed.book_id,
+      placed_at: placed.placed_at,
+      placed_by: placed.placed_by
+    })
+  end)
+
+  project(%HoldCancelled{hold_id: hold_id}, fn multi ->
+    Multi.delete_all(multi, :open_hold, from(h in OpenHold, where: h.id == ^hold_id))
+  end)
+end

@@ -1,0 +1,5 @@
+{{- $module := pascal (option "starter.app") -}}
+defmodule {{ $module }}.Holds.Commands.PlaceHold do
+  @enforce_keys [:hold_id, :member_id, :book_id, :placed_at, :placed_by]
+  defstruct [:hold_id, :member_id, :book_id, :placed_at, :placed_by]
+end

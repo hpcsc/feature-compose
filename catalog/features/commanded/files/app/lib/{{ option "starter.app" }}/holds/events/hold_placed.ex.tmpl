@@ -1,0 +1,13 @@
+{{- $module := pascal (option "starter.app") -}}
+defmodule {{ $module }}.Holds.Events.HoldPlaced do
+  @derive Jason.Encoder
+  @enforce_keys [:hold_id, :member_id, :book_id, :placed_at, :placed_by]
+  defstruct [:hold_id, :member_id, :book_id, :placed_at, :placed_by]
+
+  defimpl Commanded.Serialization.JsonDecoder do
+    def decode(%{placed_at: placed_at} = event) do
+      {:ok, placed_at, 0} = DateTime.from_iso8601(placed_at)
+      %{event | placed_at: placed_at}
+    end
+  end
+end

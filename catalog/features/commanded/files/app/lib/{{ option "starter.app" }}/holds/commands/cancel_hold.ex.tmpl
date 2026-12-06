@@ -1,0 +1,5 @@
+{{- $module := pascal (option "starter.app") -}}
+defmodule {{ $module }}.Holds.Commands.CancelHold do
+  @enforce_keys [:hold_id, :cancelled_at, :cancelled_by]
+  defstruct [:hold_id, :cancelled_at, :cancelled_by]
+end

@@ -1,0 +1,6 @@
+{{- $module := pascal (option "starter.app") -}}
+defmodule {{ $module }}.Commands do
+  @application Application.compile_env!(:{{ option "starter.app" }}, [__MODULE__, :application])
+
+  def dispatch(command, opts \\ []), do: @application.dispatch(command, opts)
+end

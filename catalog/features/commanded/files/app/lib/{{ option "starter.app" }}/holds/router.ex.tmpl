@@ -1,0 +1,12 @@
+{{- $module := pascal (option "starter.app") -}}
+defmodule {{ $module }}.Holds.Router do
+  use Commanded.Commands.Router
+
+  alias {{ $module }}.Holds.Commands.CancelHold
+  alias {{ $module }}.Holds.Commands.PlaceHold
+  alias {{ $module }}.Holds.Hold
+
+  identify(Hold, by: :hold_id, prefix: "hold-")
+
+  dispatch([PlaceHold, CancelHold], to: Hold)
+end

@@ -1,0 +1,45 @@
+{{- $module := pascal (option "starter.app") -}}
+defmodule {{ $module }}.Holds do
+  import Ecto.Query
+
+  alias {{ $module }}.Commands
+  alias {{ $module }}.Holds.Commands.CancelHold
+  alias {{ $module }}.Holds.Commands.PlaceHold
+  alias {{ $module }}.Holds.OpenHold
+  alias {{ $module }}.Holds.PlaceRequest
+  alias {{ $module }}.Repo
+  alias {{ $module }}.Scope
+
+  def place(%Scope{} = scope, params, opts \\ []) do
+    now = Keyword.get_lazy(opts, :now, fn -> DateTime.utc_now(:second) end)
+
+    with {:ok, request} <- PlaceRequest.cast(params) do
+      hold_id = Ecto.UUID.generate()
+
+      command = %PlaceHold{
+        hold_id: hold_id,
+        member_id: request.member_id,
+        book_id: request.book_id,
+        placed_at: now,
+        placed_by: scope.staff
+      }
+
+      with :ok <- Commands.dispatch(command, consistency: :strong), do: {:ok, hold_id}
+    end
+  end
+
+  def cancel(%Scope{} = scope, hold_id, opts \\ []) when is_binary(hold_id) do
+    now = Keyword.get_lazy(opts, :now, fn -> DateTime.utc_now(:second) end)
+    command = %CancelHold{hold_id: hold_id, cancelled_at: now, cancelled_by: scope.staff}
+    Commands.dispatch(command, consistency: :strong)
+  end
+
+  def list_open_for_member(member_id) do
+    Repo.all(
+      from(h in OpenHold,
+        where: h.member_id == ^member_id,
+        order_by: [asc: h.placed_at, asc: h.id]
+      )
+    )
+  end
+end

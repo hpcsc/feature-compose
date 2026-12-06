@@ -1,0 +1,24 @@
+{{- $module := pascal (option "starter.app") -}}
+defmodule {{ $module }}.EventSourcing.Supervisor do
+  use Supervisor
+
+  def start_link(opts) do
+    if Keyword.get(opts, :start, true) do
+      Supervisor.start_link(__MODULE__, :ok, name: __MODULE__)
+    else
+      :ignore
+    end
+  end
+
+  @impl Supervisor
+  def init(:ok) do
+    children = [
+      {{ $module }}.EventSourcing
+{{- range items "commanded.handlers" }},
+      { {{- $module }}.{{ .module }}, application: {{ $module }}.EventSourcing}
+{{- end }}
+    ]
+
+    Supervisor.init(children, strategy: :rest_for_one)
+  end
+end

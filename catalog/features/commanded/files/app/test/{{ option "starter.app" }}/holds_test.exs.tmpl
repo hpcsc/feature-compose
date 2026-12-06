@@ -1,0 +1,58 @@
+{{- $module := pascal (option "starter.app") -}}
+defmodule {{ $module }}.HoldsTest do
+  use {{ $module }}.DataCase
+
+  import {{ $module }}.Fixtures
+
+  alias {{ $module }}.EventSourcing
+  alias {{ $module }}.Holds
+
+  @now ~U[2026-03-02 10:00:00Z]
+
+  setup do
+    start_supervised!(EventSourcing.Supervisor)
+    :ok
+  end
+
+  describe "place" do
+    test "places a hold in the name of the staff member, and the member has it as an open hold" do
+      member = member()
+      book = book()
+
+      assert {:ok, hold_id} =
+               Holds.place(scope(), %{"member_id" => member.id, "book_id" => book.id}, now: @now)
+
+      assert [%{id: ^hold_id, book_id: book_id, placed_at: @now, placed_by: "Test desk"}] =
+               Holds.list_open_for_member(member.id)
+
+      assert book_id == book.id
+    end
+
+    test "returns the changeset when the book is missing" do
+      assert {:error, changeset} = Holds.place(scope(), %{"member_id" => member().id}, now: @now)
+
+      assert %{book_id: ["can't be blank"]} = errors_on(changeset)
+    end
+  end
+
+  describe "cancel" do
+    test "removes the hold from the open holds of the member" do
+      member = member()
+
+      {:ok, hold_id} =
+        Holds.place(scope(), %{"member_id" => member.id, "book_id" => book().id}, now: @now)
+
+      assert Holds.cancel(scope(), hold_id, now: @now) == :ok
+      assert Holds.list_open_for_member(member.id) == []
+    end
+
+    test "refuses a hold that is cancelled" do
+      {:ok, hold_id} =
+        Holds.place(scope(), %{"member_id" => member().id, "book_id" => book().id}, now: @now)
+
+      :ok = Holds.cancel(scope(), hold_id, now: @now)
+
+      assert Holds.cancel(scope(), hold_id, now: @now) == {:error, :hold_cancelled}
+    end
+  end
+end

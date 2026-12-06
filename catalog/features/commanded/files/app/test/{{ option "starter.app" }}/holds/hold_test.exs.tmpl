@@ -1,0 +1,78 @@
+{{- $module := pascal (option "starter.app") -}}
+defmodule {{ $module }}.Holds.HoldTest do
+  use ExUnit.Case, async: true
+
+  alias {{ $module }}.Holds.Commands.CancelHold
+  alias {{ $module }}.Holds.Commands.PlaceHold
+  alias {{ $module }}.Holds.Events.HoldCancelled
+  alias {{ $module }}.Holds.Events.HoldPlaced
+  alias {{ $module }}.Holds.Hold
+
+  @hold_id "8f9c2a4e-7b1d-4c3e-9a6f-2d5b8e1c0f47"
+  @now ~U[2026-03-02 10:00:00Z]
+
+  describe "place" do
+    test "places a hold for the member and the book, in the name of the staff member" do
+      command = %PlaceHold{
+        hold_id: @hold_id,
+        member_id: 7,
+        book_id: 12,
+        placed_at: @now,
+        placed_by: "Test desk"
+      }
+
+      assert Hold.execute(%Hold{}, command) == %HoldPlaced{
+               hold_id: @hold_id,
+               member_id: 7,
+               book_id: 12,
+               placed_at: @now,
+               placed_by: "Test desk"
+             }
+    end
+
+    test "refuses a hold id that a hold has" do
+      command = %PlaceHold{
+        hold_id: @hold_id,
+        member_id: 7,
+        book_id: 12,
+        placed_at: @now,
+        placed_by: "Test desk"
+      }
+
+      assert Hold.execute(placed(), command) == {:error, :hold_exists}
+    end
+  end
+
+  describe "cancel" do
+    test "cancels a placed hold" do
+      assert Hold.execute(placed(), cancel_hold()) == %HoldCancelled{
+               hold_id: @hold_id,
+               cancelled_at: @now,
+               cancelled_by: "Test desk"
+             }
+    end
+
+    test "refuses a hold that is cancelled" do
+      cancelled = Hold.apply(placed(), Hold.execute(placed(), cancel_hold()))
+
+      assert Hold.execute(cancelled, cancel_hold()) == {:error, :hold_cancelled}
+    end
+
+    test "refuses a hold that no event placed" do
+      assert Hold.execute(%Hold{}, cancel_hold()) == {:error, :hold_not_found}
+    end
+  end
+
+  defp placed do
+    Hold.apply(%Hold{}, %HoldPlaced{
+      hold_id: @hold_id,
+      member_id: 7,
+      book_id: 12,
+      placed_at: @now,
+      placed_by: "Test desk"
+    })
+  end
+
+  defp cancel_hold,
+    do: %CancelHold{hold_id: @hold_id, cancelled_at: @now, cancelled_by: "Test desk"}
+end

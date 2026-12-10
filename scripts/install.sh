@@ -56,31 +56,21 @@ platform() {
 
 # api_releases prints the JSON body of the releases page.
 api_releases() {
-	auth_args=
-	if [ -n "$token" ]; then
-		auth_args="-H Authorization: Bearer $token"
-	fi
-
 	curl -fsSL --retry 3 \
 		-H 'Accept: application/vnd.github+json' \
 		-H 'X-GitHub-Api-Version: 2022-11-28' \
 		-H 'user-agent: feature-compose-install' \
-		$auth_args \
+		${token:+-H "Authorization: Bearer $token"} \
 		"$api/repos/$repo/releases?per_page=100" 2>/dev/null
 }
 
 # download_asset fetches a release asset through its API URL.
 download_asset() {
 	url=$1
-	auth_args=
-	if [ -n "$token" ]; then
-		auth_args="-H Authorization: Bearer $token"
-	fi
-
 	curl -fsSL --retry 3 \
 		-H 'Accept: application/octet-stream' \
 		-H 'user-agent: feature-compose-install' \
-		$auth_args \
+		${token:+-H "Authorization: Bearer $token"} \
 		"$url" 2>/dev/null
 }
 

@@ -4138,6 +4138,21 @@ jobs:
 			require.NotContains(t, lines, "Bearer")
 		})
 
+		t.Run("the installer of cli selects the newest release when the version question gets no answer", func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			output, _ := writtenWithCLI(t, "my-service", nil)
+			stubs := t.TempDir()
+			newestFirst := `[{"tag_name":"v0.2.0","prerelease":false,"assets":[]},{"tag_name":"v0.1.0","prerelease":false,"assets":[]}]`
+			require.NoError(t, os.WriteFile(filepath.Join(stubs, "curl"), []byte("#!/bin/sh\nprintf '%s\\n' '"+newestFirst+"'\n"), 0o755))
+			installer := exec.Command("sh", filepath.Join(output, "scripts", "install.sh"), "--channel", "release", "--dir", t.TempDir())
+			installer.Env = append(os.Environ(), "PATH="+stubs+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+			printed, err := installer.CombinedOutput()
+
+			require.Error(t, err, string(printed))
+			require.Contains(t, string(printed), "release v0.2.0 has no")
+		})
+
 		for _, starterName := range []string{"chi-api", "go-event-sourcing-service"} {
 			t.Run("a repo of "+starterName+" named api with cli stops the write, because the starter and cli both write cmd/api/main.go", func(t *testing.T) {
 				starter, err := repoCatalog().Starter(starterName)

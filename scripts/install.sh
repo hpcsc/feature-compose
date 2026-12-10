@@ -167,10 +167,10 @@ versions_in_channel() {
 	releases_json=$2
 	if [ "$channel" = prerelease ]; then
 		printf '%s\n' "$releases_json" |
-			jq -r '[.[] | select(.prerelease == true) | .tag_name] | reverse | .[]'
+			jq -r '[.[] | select(.prerelease == true) | .tag_name] | .[]'
 	else
 		printf '%s\n' "$releases_json" |
-			jq -r '[.[] | select(.prerelease == false) | .tag_name] | reverse | .[]'
+			jq -r '[.[] | select(.prerelease == false) | .tag_name] | .[]'
 	fi
 }
 

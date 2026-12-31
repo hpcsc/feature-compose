@@ -537,7 +537,7 @@ describe('feature-compose new', () => {
       expect(made.stdout).toBe('api-auth: needed by cli-auth\ncli: needed by cli-auth\nMade my-service from the starter hpcsc/go-event-sourcing-service.\n')
       const repo = join(dir, 'my-service')
       expect(readFileSync(join(repo, '.feature-compose.yml'), 'utf8')).toBe(
-        `version: ${buildTag()}\ncatalog:\n  name: hpcsc\n  source: ${featureComposeCatalogDir()}\nstarter: go-event-sourcing-service\nname: my-service\noptions:\n  go-version: 1.27.1\n  module: github.com/hpcsc/my-service\n` +
+        `version: ${buildTag()}\ncatalog:\n  name: hpcsc\n  source: ${featureComposeCatalogDir()}\nstarter: go-event-sourcing-service\nname: my-service\noptions:\n  go-version: 1.27.1\n  module: github.com/hpcsc/my-service\n  summary: 'TODO: tell in one sentence what my-service does.'\n` +
           'features:\n  api-auth:\n    method: api-key\n  cli: {}\n  cli-auth:\n    store-key: "false"\nrequested: [cli-auth]\n',
       )
       const requires: Array<{ module: string }> = JSON.parse((await runCli(dir, ['show'])).stdout).features['hpcsc/cli-auth'].add_to['gomod.requires']
@@ -817,7 +817,7 @@ describe('feature-compose new', () => {
 
     expect(result.status, result.stderr).toBe(0)
     expect(result.stdout).toContain(
-      'Options:\n  starter.go-version: 1.28 (command line)\n  starter.module: github.com/hpcsc/my-service (default)\n  api-auth.method: api-key (default)\n  cli-auth.store-key: false (default)\n\n',
+      'Options:\n  starter.go-version: 1.28 (command line)\n  starter.module: github.com/hpcsc/my-service (default)\n  starter.summary: TODO: tell in one sentence what my-service does. (default)\n  api-auth.method: api-key (default)\n  cli-auth.store-key: false (default)\n\n',
     )
     expect(readdirSync(dir)).toEqual([])
   })
@@ -993,6 +993,8 @@ describe('feature-compose new in a terminal', () => {
     }
   }
   const toButton = Array(12).fill('tab')
+  // from the first option of go-event-sourcing-service, over module and summary, to the features
+  const toFeatures = Array(3).fill('tab')
   const wordsOf = (screen: string) => screen.replace(/│/g, ' ').replace(/\s+/g, ' ')
 
   it('the form shows the values of the arguments and the flags with their source and the needs with needed by, the button shows the preview, ctrl+d scrolls it, esc goes back, and ctrl+c cancels and writes nothing', async () => {
@@ -1031,7 +1033,7 @@ describe('feature-compose new in a terminal', () => {
     const session = await openCli(dir, ['new', 'go-event-sourcing-service', 'my-service'])
 
     await session.waitForText('[ ] cli-auth', { timeout: 15_000 })
-    await pressed(session, ['tab', 'tab', 'j', 'j', 'space'])
+    await pressed(session, [...toFeatures, 'j', 'j', 'space'])
     await session.waitForText(/\[x\] cli +needed by cli-auth/)
     expect(await session.text()).toMatch(/\[x\] api-auth +needed by cli-auth/)
     await pressed(session, ['k', 'k', 'space'])
@@ -1082,7 +1084,7 @@ describe('feature-compose new in a terminal', () => {
     const session = await openCli(dir, ['new', 'go-event-sourcing-service', 'my-service', '--feature', 'api-auth:method=oauth'])
 
     await session.waitForText('method  oauth  from the command line', { timeout: 15_000 })
-    await pressed(session, ['tab', 'tab', 'j', 'j', 'space'])
+    await pressed(session, [...toFeatures, 'j', 'j', 'space'])
     await session.waitForText(/\[x\] cli +needed by cli-auth/)
     const selected = await session.text()
     expect(selected).toContain('[x] cli-auth')
@@ -1097,7 +1099,7 @@ describe('feature-compose new in a terminal', () => {
     const session = await openCli(dir, ['new', 'go-event-sourcing-service', 'my-service', '--feature', 'cli-auth'])
 
     await session.waitForText('store-key  false', { timeout: 15_000 })
-    await pressed(session, ['tab', 'tab', 'tab', 'j', 'space'])
+    await pressed(session, [...toFeatures, 'tab', 'j', 'space'])
     await session.waitForText('› ● oauth')
     expect(await session.text()).not.toContain('store-key')
     await pressed(session, [...toButton, 'enter'])
@@ -1119,7 +1121,7 @@ describe('feature-compose new in a terminal', () => {
 
     await session.waitForText('needed by cli-auth', { timeout: 15_000 })
     expect(await session.text()).toContain('method  api-key')
-    await pressed(session, ['tab', 'tab', 'tab'])
+    await pressed(session, [...toFeatures, 'tab'])
     await session.waitForText('default api-key')
     expect(await session.text()).toContain('› ● api-key')
     await pressed(session, ['j', 'enter'])
@@ -1185,7 +1187,7 @@ describe('feature-compose new in a terminal', () => {
       await session.press('enter')
       await session.waitForText('go-version  1.27.1')
       expect(await session.text()).toContain('module      github.com/hpcsc/my-service')
-      await pressed(session, ['tab', 'tab', 'j', 'j', 'space', ...toButton, 'enter'])
+      await pressed(session, [...toFeatures, 'j', 'j', 'space', ...toButton, 'enter'])
       await session.waitForText('Write the repo?')
       await session.press('enter')
       await session.waitForText('EXIT:0', { timeout: 14 * 60 * 1000 })

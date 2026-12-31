@@ -1,5 +1,7 @@
 # {{ kebab .Name }}
 
+{{ option "starter.summary" }}
+
 An HTTP API in the Go module `{{ option "starter.module" }}`, with the router chi. Each route of the API is under
 /api. `internal/use_cases` has an example of a public route and an example of a protected route. Replace them
 with your own routes.

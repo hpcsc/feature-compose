@@ -30,6 +30,7 @@ func Run(ctx context.Context) int {
 func newCommand() *cli.Command {
 	return &cli.Command{
 		Name:                  "{{ kebab .Name }}",
+		Usage:                 {{ printf "%q" (option "starter.summary") }},
 		Version:               version.Current(),
 		EnableShellCompletion: true,
 		Commands: []*cli.Command{

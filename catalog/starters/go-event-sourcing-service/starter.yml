@@ -7,6 +7,9 @@ options:
   module:
     default: github.com/hpcsc/{{ .Name }}
     pattern: '^[A-Za-z0-9][A-Za-z0-9._~/-]*$'
+  summary:
+    default: "TODO: tell in one sentence what {{ .Name }} does."
+    pattern: '^[^\r\n]+$'
 
 folders:
   go:

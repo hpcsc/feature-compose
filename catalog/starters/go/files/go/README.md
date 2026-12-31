@@ -1,5 +1,7 @@
 # {{ kebab .Name }}
 
+{{ option "starter.summary" }}
+
 The Go module `{{ option "starter.module" }}`. `internal/greeting` is an example package with unit tests. Replace
 it with your own packages.
 

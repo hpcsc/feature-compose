@@ -4370,6 +4370,29 @@ jobs:
 			}
 		})
 
+		t.Run("with no summary, the README of each starter of cli tells the person to write one", func(t *testing.T) {
+			for _, starterName := range targetsOf(t, "cli") {
+				require.Contains(t, writtenTarget(t, starterName, nil, nil)["README.md"], "\n\nTODO: tell in one sentence what my-tool does.\n", starterName)
+			}
+		})
+
+		t.Run("a summary with a line break stops the selection", func(t *testing.T) {
+			starter, err := repoCatalog().Starter("go")
+			require.NoError(t, err)
+
+			_, err = starter.Select("my-tool", map[string]string{"summary": "one\ntwo"}, nil, catalog.Answers{})
+
+			require.ErrorContains(t, err, "summary")
+		})
+
+		t.Run("the CLI of each target of cli shows the summary, also one with quotes", func(t *testing.T) {
+			for _, starterName := range targetsOf(t, "cli") {
+				files := writtenTarget(t, starterName, map[string]string{"summary": `A "quick" tool for \ and 100%.`}, withoutValues("cli"))
+
+				require.Contains(t, files["internal/cli/root.go"], `"A \"quick\" tool for \\ and 100%.",`, starterName)
+			}
+		})
+
 		writtenChiAPI := func(t *testing.T, given map[string]string) (string, map[string]string) {
 			t.Helper()
 			starter, err := repoCatalog().Starter("chi-api")

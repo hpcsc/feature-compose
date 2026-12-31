@@ -60,6 +60,7 @@ name: my-service
 options:
   go-version: 1.27.1
   module: github.com/hpcsc/my-service
+  summary: Keeps the accounts of a bank.
 features:
   api-auth:
     method: api-key
@@ -102,6 +103,7 @@ Features:
 Options:
   starter.go-version: 1.28 (command line)
   starter.module: github.com/hpcsc/my-service (default)
+  starter.summary: TODO: tell in one sentence what my-service does. (default)
   api-auth.method: api-key (default)
   cli-auth.store-key: false (default)
 
@@ -183,6 +185,7 @@ This is `feature-compose new go-event-sourcing-service my-service --feature cli-
 ╭─ Options of hpcsc/go-event-sourcing-service ─────────────────────────────────────────────────────╮
 │   go-version  1.27.1                                                                             │
 │   module      github.com/hpcsc/my-service                                                        │
+│   summary     TODO: tell in one sentence what my-service does.                                   │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ Features ────────────────────────────────────────────────────────────────────────────── 3 of 5 ─╮
 │ ▌ [x] api-auth         needed by cli-auth                                                        │
@@ -249,6 +252,7 @@ The keys of the form:
 | Enter | In a list of values, choose the value under the cursor. Then move the focus to the next field. At the button, show the preview. |
 | Space | In a list of values, choose the value under the cursor. In the features, select the feature under the cursor, or clear it. At the button, show the preview. |
 | Each other key at a text | Edit the text. `j`, `k` and Space also go into the text. The left and right arrows move the cursor of the text. |
+| ctrl+u at a text | Delete the text before the cursor, for example a default. |
 | ctrl+c | Stop the form and write nothing. |
 
 **The features and their needs.** Space at a feature selects it, and the form also selects each feature that it

@@ -83,7 +83,7 @@ func newCatalogCommand(open registryOpener, fetch indexFetcher) *cli.Command {
 					}
 					from := "the folder " + origin.Source
 					if origin.Commit != "" {
-						from = origin.Source + " at the commit " + registry.ShortCommit(origin.Commit)
+						from = origin.Source + " at the commit " + catalog.ShortCommit(origin.Commit)
 					}
 					_, err = fmt.Fprintf(cmd.Root().Writer, `Added the catalog %s from %s.
 The starters of a catalog run their commands on this machine. new --dry-run lists them before new runs them.
@@ -243,7 +243,7 @@ func printOrigins(w io.Writer, origins []catalog.Origin) error {
 	fmt.Fprintln(table, "NAME\tSOURCE\tPATH\tREF\tCOMMIT")
 	var withNoClone []string
 	for _, origin := range origins {
-		commit := registry.ShortCommit(origin.Commit)
+		commit := catalog.ShortCommit(origin.Commit)
 		switch {
 		case !config.IsGitURL(origin.Source):
 			commit = "-"

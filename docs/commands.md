@@ -94,6 +94,7 @@ feature-compose new go-event-sourcing-service my-service --option go-version=1.2
 ```text
 Repo: my-service
 Starter: hpcsc/go-event-sourcing-service
+Catalog: hpcsc at 2868ee8, 28 November 2026
 
 Features:
   api-auth: needed by cli-auth
@@ -121,7 +122,8 @@ Files:
   ...
 ```
 
-The preview gives the name of the repo and its starter. Then it gives each feature of the repo, after the features
+The preview gives the name of the repo, its starter, and the version of its catalog: the commit and the day of the
+commit. A catalog from a local folder has no version. Then the preview gives each feature of the repo, after the features
 that it needs, with its source:
 
 | Source | Meaning |
@@ -181,6 +183,7 @@ This is `feature-compose new go-event-sourcing-service my-service --feature cli-
 ╭─ Repo ───────────────────────────────────────────────────────────────────────────────────────────╮
 │   name     my-service  from the command line                                                     │
 │   starter  hpcsc/go-event-sourcing-service  from the command line                                │
+│   catalog  hpcsc at 2868ee8, 28 November 2026                                                    │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ Options of hpcsc/go-event-sourcing-service ─────────────────────────────────────────────────────╮
 │   go-version  1.27.1                                                                             │
@@ -317,6 +320,7 @@ After `new` writes the repo, it prints the command that makes the same repo:
 
 ```text
 Made my-service from the starter hpcsc/go-event-sourcing-service.
+The catalog is hpcsc at 2868ee8, 28 November 2026.
 To make the same repo again, run:
   feature-compose new hpcsc/go-event-sourcing-service my-service --feature cli-auth
 ```

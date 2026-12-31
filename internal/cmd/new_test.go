@@ -574,6 +574,34 @@ folders:
 		})
 	})
 
+	t.Run("catalog", func(t *testing.T) {
+		fromGit := catalog.Origin{Name: "hpcsc", Source: "https://github.com/hpcsc/feature-compose", Commit: "11698de8beb416e4510f14ec1c758a80bc54d165", Date: "2026-12-01"}
+		run := func(t *testing.T, origin catalog.Origin, arguments ...string) string {
+			t.Helper()
+			t.Chdir(t.TempDir())
+			var out bytes.Buffer
+			command := newNewCommand(func(context.Context, string) (catalog.Catalogs, error) {
+				return catalog.NewCatalogs(catalog.FromOrigin(starterFiles(""), origin)), nil
+			}, version)
+			command.Reader, command.Writer, command.ErrWriter = strings.NewReader(""), &out, io.Discard
+			require.NoError(t, command.Run(t.Context(), append([]string{"new", "service", "my-service"}, arguments...)))
+			return out.String()
+		}
+
+		t.Run("new prints the version of a catalog from git after it made the repo", func(t *testing.T) {
+			require.Equal(t, "Made my-service from the starter hpcsc/service.\nThe catalog is hpcsc at 11698de, 1 December 2026.\n", run(t, fromGit))
+		})
+
+		t.Run("new prints no version for a local folder, because it has none", func(t *testing.T) {
+			require.Equal(t, "Made my-service from the starter team/service.\n", run(t, catalog.Origin{Name: "team", Source: "/srv/catalog"}))
+		})
+
+		t.Run("--dry-run shows the version under the starter", func(t *testing.T) {
+			require.Contains(t, run(t, fromGit, "--dry-run"), "Starter: hpcsc/service\nCatalog: hpcsc at 11698de, 1 December 2026\n\n")
+			require.Contains(t, run(t, catalog.Origin{Name: "team"}, "--dry-run"), "Starter: team/service\nCatalog: team, a local folder\n\n")
+		})
+	})
+
 	t.Run("dry run", func(t *testing.T) {
 		t.Run("--dry-run prints the preview of the repo, and writes no file and makes no output folder", func(t *testing.T) {
 			workingFolder := t.TempDir()

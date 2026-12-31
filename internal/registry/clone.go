@@ -59,6 +59,14 @@ func (c clone) commit(ctx context.Context) (string, error) {
 	return printed, nil
 }
 
+func (c clone) date(ctx context.Context) (string, error) {
+	printed, err := c.run(ctx, "-C", c.folder, "log", "-1", "--format=%cs", "HEAD")
+	if err != nil {
+		return "", fmt.Errorf("read the date of the commit of the clone %s: %s", c.folder, printed)
+	}
+	return printed, nil
+}
+
 func (c clone) fetch(ctx context.Context, steps catalog.Steps) error {
 	end := steps.Start("Fetch " + c.sourceWithoutCredentials)
 	err := c.fetched(ctx)

@@ -607,6 +607,20 @@ func TestRegistry(t *testing.T) {
 	})
 
 	t.Run("catalog", func(t *testing.T) {
+		t.Run("the version of a catalog from git has the commit of the clone and its day", func(t *testing.T) {
+			isolated(t)
+			t.Setenv("GIT_COMMITTER_DATE", "2026-12-01T12:00:00Z")
+			src := newSource(t, map[string]string{"starters/service/starter.yml": starterYML})
+			origin := added(t, "hpcsc", config.Entry{Source: src.url()})
+
+			c, err := opened(t).Catalog(t.Context(), "hpcsc")
+			require.NoError(t, err)
+			definitions, err := c.Definitions()
+
+			require.NoError(t, err)
+			require.Equal(t, "hpcsc at "+origin.Commit[:7]+", 1 December 2026", definitions.Catalogs["hpcsc"].Version())
+		})
+
 		t.Run("an unknown name stops, and the message lists the catalogs of the config", func(t *testing.T) {
 			f := isolated(t)
 			added(t, "team", config.Entry{Source: newSource(t, map[string]string{"starters/service/starter.yml": starterYML}).dir})

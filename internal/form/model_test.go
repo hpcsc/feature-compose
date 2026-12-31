@@ -147,7 +147,7 @@ func TestModel(t *testing.T) {
 				"starters/service/files/go/main.go": &fstest.MapFile{Data: []byte("package main\n")},
 				"features/alpha/feature.yml":        &fstest.MapFile{Data: []byte("summary: Feature alpha.\ntargets: [service]\nneeds: [zed]\n")},
 				"features/zed/feature.yml":          &fstest.MapFile{Data: []byte("summary: Feature zed.\ntargets: [service]\n")},
-			}, catalog.Origin{Name: "hpcsc"}),
+			}, catalog.Origin{Name: "hpcsc", Source: "https://github.com/hpcsc/feature-compose", Commit: "11698de8beb416e4510f14ec1c758a80bc54d165", Date: "2026-12-01"}),
 			catalog.FromOrigin(fstest.MapFS{
 				"starters/worker/starter.yml":      &fstest.MapFile{Data: []byte("summary: A worker.\nfolders:\n  go:\n    path: .\n")},
 				"starters/worker/files/go/main.go": &fstest.MapFile{Data: []byte("package main\n")},
@@ -803,14 +803,27 @@ func TestModel(t *testing.T) {
 				"  name     my-service  from the command line",
 				"▌ starter  › ○ hpcsc/service  A service.",
 				"             ○ team/worker    A worker.",
+				"  catalog  hpcsc at 11698de, 1 December 2026",
+				"           team, a local folder",
 			}, panelOf(openedFrom(t, twoCatalogs(), "", nil), "Repo"))
+		})
+
+		t.Run("with a chosen starter, the form shows only the version of the catalog of that starter", func(t *testing.T) {
+			m := openedFrom(t, twoCatalogs(), "", nil)
+
+			require.Equal(t, []string{
+				"  name     my-service  from the command line",
+				"  starter  hpcsc/service  A service.",
+				"  catalog  hpcsc at 11698de, 1 December 2026",
+			}, panelOf(pressed(m, "enter"), "Repo"))
+			require.Equal(t, "  catalog  team, a local folder", panelOf(openedFrom(t, twoCatalogs(), "team/worker", nil), "Repo")[2])
 		})
 
 		t.Run("a short name from the command line shows the full name of the starter, and the features of its catalog with their summaries and needs", func(t *testing.T) {
 			m := at(t, openedFrom(t, twoCatalogs(), "service", map[string]map[string]string{"alpha": {}}), "[x] alpha")
 
 			require.Equal(t, [][]string{
-				{"  name     my-service  from the command line", "  starter  hpcsc/service  from the command line"},
+				{"  name     my-service  from the command line", "  starter  hpcsc/service  from the command line", "  catalog  hpcsc at 11698de, 1 December 2026"},
 				{"  [x] zed    needed by alpha", "▌ [x] alpha  from the command line", "             Feature alpha.", "             needs zed"},
 			}, [][]string{panelOf(m, "Repo"), panelOf(m, "Features")})
 		})

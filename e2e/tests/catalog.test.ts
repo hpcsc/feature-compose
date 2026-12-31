@@ -42,7 +42,7 @@ describe('feature-compose catalog', () => {
     expect([known.status, added.status, made.status], known.stderr + added.stderr + made.stderr).toEqual([0, 0, 0])
     expect(known.stdout).toContain(`team  ${url}  catalog  The catalog of the team.\n`)
     expect(added.stdout).toContain(`Added the catalog team from ${url} at the commit ${firstCommit.slice(0, 7)}.\n`)
-    expect(made.stdout).toBe('Made my-repo from the starter team/first.\n')
+    expect(made.stdout).toMatch(new RegExp(`^Made my-repo from the starter team/first\\.\nThe catalog is team at ${firstCommit.slice(0, 7)}, \\d+ \\w+ \\d{4}\\.\n$`))
   })
 
   it('adds a catalog from a git repo, syncs it to a new commit of the repo, and makes a repo from a starter of that commit', async () => {
@@ -61,7 +61,7 @@ describe('feature-compose catalog', () => {
     expect([added.status, synced.status, made.status], added.stderr + synced.stderr + made.stderr).toEqual([0, 0, 0])
     expect(added.stdout).toContain(`Added the catalog team from ${url} at the commit ${firstCommit.slice(0, 7)}.\n`)
     expect(synced.stdout).toBe(`team: from ${firstCommit.slice(0, 7)} to ${secondCommit.slice(0, 7)}\n`)
-    expect(made.stdout).toBe('Made my-repo from the starter team/second.\n')
+    expect(made.stdout).toMatch(new RegExp(`^Made my-repo from the starter team/second\\.\nThe catalog is team at ${secondCommit.slice(0, 7)}, \\d+ \\w+ \\d{4}\\.\n$`))
     expect(readFileSync(join(dir, 'my-repo', '.feature-compose.yml'), 'utf8')).toContain(
       `catalog:\n  name: team\n  source: ${url}\n  path: catalog\n  commit: ${secondCommit}\nstarter: second\n`,
     )

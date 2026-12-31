@@ -177,7 +177,7 @@ func (m Model) pressed(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		known := *chosen.known
 		return m.started("Add the catalog "+known.name, func() (string, error) {
 			origin, err := m.registry.Add(m.ctx, known.name, known.entry.ConfigEntry(), catalog.NoSteps{})
-			return fmt.Sprintf("Added the catalog %s at the commit %s.", known.name, registry.ShortCommit(origin.Commit)), err
+			return fmt.Sprintf("Added the catalog %s at the commit %s.", known.name, catalog.ShortCommit(origin.Commit)), err
 		})
 	}
 	return m, nil
@@ -196,7 +196,7 @@ func (m Model) pressedInRefs(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.refs = nil
 		return m.started("Set the ref of the catalog "+name, func() (string, error) {
 			origin, err := m.registry.Set(m.ctx, name, registry.Change{Ref: &ref}, catalog.NoSteps{})
-			return fmt.Sprintf("The catalog %s has the ref %s, at the commit %s.", name, m.refText(ref), registry.ShortCommit(origin.Commit)), err
+			return fmt.Sprintf("The catalog %s has the ref %s, at the commit %s.", name, m.refText(ref), catalog.ShortCommit(origin.Commit)), err
 		})
 	}
 	return m, nil

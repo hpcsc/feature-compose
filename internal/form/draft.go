@@ -201,7 +201,7 @@ func (d draft) featureCount() int {
 }
 
 func (d draft) panels() []panel {
-	panels := []panel{{title: "Repo", fields: []field{d.nameField(), d.starterField()}}}
+	panels := []panel{{title: "Repo", fields: append([]field{d.nameField(), d.starterField()}, d.catalogFields()...)}}
 	if fields := d.optionFields(""); len(fields) > 0 {
 		panels = append(panels, panel{title: "Options of " + d.starterName, fields: fields})
 	}
@@ -248,6 +248,26 @@ func (d draft) starterField() field {
 		f.items = append(f.items, item{name: starterName, checked: starterName == d.starterName, summary: d.definitions.Starters[starterName].Summary})
 	}
 	return f
+}
+
+func (d draft) catalogFields() []field {
+	var fields []field
+	for i, catalogName := range d.shownCatalogs() {
+		label := "catalog"
+		if i > 0 {
+			label = ""
+		}
+		fields = append(fields, field{row: row{kind: catalogKind, catalog: catalogName}, label: padded(label, repoLabelWidth), value: d.definitions.Catalogs[catalogName].Version()})
+	}
+	return fields
+}
+
+// shownCatalogs gives the catalog of the chosen starter, and each catalog while no starter is chosen.
+func (d draft) shownCatalogs() []string {
+	if catalogName, _ := catalog.SplitFullName(d.starterName); catalogName != "" {
+		return []string{catalogName}
+	}
+	return slices.Sorted(maps.Keys(d.definitions.Catalogs))
 }
 
 func (d draft) optionFields(featureName string) []field {

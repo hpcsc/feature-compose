@@ -77,6 +77,9 @@ func newNewCommand(load catalogsLoader, version string) *cli.Command {
 				fmt.Fprintln(&printed, need)
 			}
 			fmt.Fprintf(&printed, "Made %s from the starter %s.\n", output, selection.StarterFullName())
+			if origin := selection.Origin(); origin.Commit != "" {
+				fmt.Fprintf(&printed, "The catalog is %s.\n", origin.Version())
+			}
 			if asked {
 				fmt.Fprintf(&printed, "To make the same repo again, run:\n  feature-compose new %s\n", selection.Arguments(output))
 			}

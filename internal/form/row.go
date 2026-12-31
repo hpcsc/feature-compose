@@ -5,6 +5,7 @@ type rowKind int
 const (
 	nameKind rowKind = iota
 	starterKind
+	catalogKind
 	featuresKind
 	optionKind
 	writeKind
@@ -12,6 +13,7 @@ const (
 
 type row struct {
 	kind    rowKind
+	catalog string
 	feature string
 	option  string
 }

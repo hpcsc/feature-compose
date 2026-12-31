@@ -42,6 +42,10 @@ func (s Selection) StarterFullName() string {
 	return s.starter.origin.fullName(s.starter.name)
 }
 
+func (s Selection) Origin() Origin {
+	return s.starter.origin
+}
+
 func (s Selection) AddedByNeeds() []Need {
 	var added []Need
 	for _, f := range s.features {
@@ -146,6 +150,9 @@ func (s Selection) Preview() (string, error) {
 	}
 	var preview strings.Builder
 	fmt.Fprintf(&preview, "Repo: %s\nStarter: %s\n", s.name, s.StarterFullName())
+	if s.starter.origin.Name != "" {
+		fmt.Fprintf(&preview, "Catalog: %s\n", s.starter.origin.Version())
+	}
 	s.writeSection(&preview, "Features", s.featureLines())
 	s.writeSection(&preview, "Options", s.optionLines())
 	s.writeSection(&preview, "Commands", s.commandLines())

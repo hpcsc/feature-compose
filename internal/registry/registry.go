@@ -33,11 +33,11 @@ func (s Synced) String() string {
 	case s.Local:
 		return s.Name + ": a local folder, so sync gets nothing"
 	case s.OldCommit == "":
-		return s.Name + ": cloned again, at " + ShortCommit(s.NewCommit)
+		return s.Name + ": cloned again, at " + catalog.ShortCommit(s.NewCommit)
 	case s.OldCommit == s.NewCommit:
-		return s.Name + ": no new commit, at " + ShortCommit(s.NewCommit)
+		return s.Name + ": no new commit, at " + catalog.ShortCommit(s.NewCommit)
 	}
-	return s.Name + ": from " + ShortCommit(s.OldCommit) + " to " + ShortCommit(s.NewCommit)
+	return s.Name + ": from " + catalog.ShortCommit(s.OldCommit) + " to " + catalog.ShortCommit(s.NewCommit)
 }
 
 type Instance struct {
@@ -86,7 +86,13 @@ func (r *Instance) Catalog(ctx context.Context, name string) (catalog.Catalog, e
 	if err != nil {
 		return catalog.Catalog{}, err
 	}
-	return catalog.FromOrigin(os.DirFS(filepath.Join(root, filepath.FromSlash(entry.Path))), r.origin(name, entry, commit)), nil
+	origin := r.origin(name, entry, commit)
+	if entry.IsGitURL() {
+		if origin.Date, err = r.cloneOf(name, entry).date(ctx); err != nil {
+			return catalog.Catalog{}, err
+		}
+	}
+	return catalog.FromOrigin(os.DirFS(filepath.Join(root, filepath.FromSlash(entry.Path))), origin), nil
 }
 
 func (r *Instance) Folder(name string) (string, error) {
@@ -414,8 +420,4 @@ func (r *Instance) cloneOf(name string, entry config.Entry) clone {
 
 func (r *Instance) cloneFolder(name string) string {
 	return filepath.Join(r.clones, name)
-}
-
-func ShortCommit(commit string) string {
-	return commit[:min(len(commit), 7)]
 }

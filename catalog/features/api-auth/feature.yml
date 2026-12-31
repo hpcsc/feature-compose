@@ -14,6 +14,9 @@ files:
     when: method == "oauth"
 
 add_to:
+  readme.documents:
+    - path: docs/api-auth.md
+      tells: How the API checks the credential of a request.
   api.middleware:
     - code: auth.Middleware(cfg.Auth)
       import: internal/auth

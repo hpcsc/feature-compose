@@ -143,6 +143,14 @@ extension_points:
     summary: A service of docker-compose.dependencies.yml that the integration tests need beside db. scripts/test/start-test-dependencies.sh starts it and waits until it is healthy.
     file: go/scripts/test/start-test-dependencies.sh
     item: [service]
+  readme.programs:
+    summary: A program with the name of the repo that a person installs from a release. script is the path of the install script in the repo, which takes a channel and a directory. The program has the command update.
+    file: go/README.md
+    item: [script]
+  readme.documents:
+    summary: A row of the table of documents in the README. path is the path of the document in the repo, and tells is one sentence about what a reader finds there.
+    file: go/README.md
+    item: [path, tells]
 
 delimiters:
   - glob: "go/**/Taskfile*.yml"

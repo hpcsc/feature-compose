@@ -6,6 +6,9 @@ files:
   - path: files/
 
 add_to:
+  readme.documents:
+    - path: docs/cli-extensions.md
+      tells: How to use and write extensions of the CLI.
   cli.commands:
     - code: newExtensionCommand()
   cli.handlers:

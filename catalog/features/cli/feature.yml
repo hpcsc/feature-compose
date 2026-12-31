@@ -5,6 +5,13 @@ files:
   - path: files/
 
 add_to:
+  readme.programs:
+    - script: scripts/install.sh
+  readme.documents:
+    - path: docs/cli.md
+      tells: How to install, use, build and release the CLI.
+    - path: docs/e2e-tests.md
+      tells: How the end-to-end tests of the CLI work.
   taskfile.flat_includes:
     - name: cli
       taskfile: Taskfile.cli.yml

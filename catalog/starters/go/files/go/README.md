@@ -1,44 +1,34 @@
 # {{ kebab .Name }}
 
 {{ option "starter.summary" }}
+{{- range items "readme.programs" }}
 
-The Go module `{{ option "starter.module" }}`. `internal/greeting` is an example package with unit tests. Replace
-it with your own packages.
-
-## Requirements
-
-[mise](https://mise.jdx.dev/) installs Go and the tools that the tasks use: Task, gotestsum, ShellCheck and
-govulncheck. `mise.toml` gives their versions.
+## Install
 
 ```sh
-mise install
+sh <(curl -fsSL https://raw.githubusercontent.com/{{ githubRepository (option "starter.module") }}/main/{{ .script }})
 ```
 
-## Test
+The script needs `curl` and `jq`. It asks for the release channel and the directory. To install a later release, run
+`{{ kebab $.Name }} update`.
+
+## Quick Start
+
+<!-- Replace this with the first task that a person does with {{ kebab $.Name }}. -->
 
 ```sh
-task test:unit              # the unit tests, with the race detector and coverage
-task test:shellcheck        # the shell scripts and the hooks
-task test:vulnerabilities   # the known vulnerabilities of the module and of its dependencies
+{{ kebab $.Name }} --help
 ```
+{{- else }}
 
-The unit tests have the `unit` build tag, so `go test ./...` without `-tags unit` runs none of them.
+<!-- Tell here how to get and use {{ kebab .Name }}. -->
+{{- end }}
 
-## Set Up the Hook
+## Documents
 
-```sh
-task hook:setup
-```
-
-Before a push, the hook `hooks/pre-push` runs `task test:shellcheck` when the push changes a shell script or a
-hook, and `task hook:validate-go-changes` when the push changes a Go file. For a new branch, it compares the branch
-with the main branch. Set `SKIP_PREPUSH_HOOK=true` to skip the hook for one push.
-
-## Layout
-
-| Path | Contents |
+| Document | Tells |
 | --- | --- |
-| `internal/greeting` | The example package and its unit tests. |
-| `hooks/pre-push`, `scripts/libs/git-hook-prepush.sh` | The pre-push hook. |
-| `.github/workflows/ci.yml` | The CI workflow. On each push, it checks the shell scripts, builds the module, and runs the unit tests and the check for vulnerabilities. |
-| `Taskfile.yml`, `Taskfile.test.yml` | The tasks. |
+{{- range items "readme.documents" }}
+| [{{ .path }}]({{ .path }}) | {{ .tells }} |
+{{- end }}
+| [docs/development.md](docs/development.md) | How to install the tools, run the tests and set up the hook, and where each part of the code is. |

@@ -3118,7 +3118,7 @@ files:
 			return added, changed
 		}
 
-		t.Run("with each variant, cli-auth changes only the root command of the CLI, which lists auth after version and update, and go.mod of the repo with cli and api-auth of each of its targets, chi-api among them, and adds the same files with the same contents to each two of its targets", func(t *testing.T) {
+		t.Run("with each variant, cli-auth changes only the root command of the CLI, which lists auth after version and update, the README, and go.mod of the repo with cli and api-auth of each of its targets, chi-api among them, and adds the same files with the same contents to each two of its targets", func(t *testing.T) {
 			targets := targetsOf(t, "cli-auth")
 			require.Contains(t, targets, "chi-api")
 			require.GreaterOrEqual(t, len(targets), 2)
@@ -3128,7 +3128,7 @@ files:
 				for _, starterName := range targets {
 					added, changed := addedAndChangedByCLIAuth(t, starterName, variant)
 
-					require.ElementsMatch(t, []string{"internal/cli/root.go", "go.mod"}, changed, variant+": "+starterName)
+					require.ElementsMatch(t, []string{"internal/cli/root.go", "go.mod", "README.md"}, changed, variant+": "+starterName)
 					require.Equal(t, first, added, variant+": "+targets[0]+" and "+starterName)
 					require.Contains(t, writtenTarget(t, starterName, nil, cliAuthVariants[variant])["internal/cli/root.go"], "\t\t\tnewVersionCommand(),\n\t\t\tnewUpdateCommand(),\n\t\t\tnewAuthCommand(),\n\t\t},", variant+": "+starterName)
 				}
@@ -4295,7 +4295,7 @@ jobs:
 
 			require.ElementsMatch(t, []string{
 				"go.mod", ".gitignore", "mise.toml", "Taskfile.yml", "Taskfile.test.yml", ".github/workflows/ci.yml", "hooks/pre-push",
-				"scripts/libs/git-hook-prepush.sh", "README.md", "internal/greeting/greeting.go", "internal/greeting/greeting_test.go",
+				"scripts/libs/git-hook-prepush.sh", "README.md", "docs/development.md", "internal/greeting/greeting.go", "internal/greeting/greeting_test.go",
 			}, slices.Collect(maps.Keys(files)))
 			require.Contains(t, files["go.mod"], "module github.com/hpcsc/my-tool\n")
 			require.Contains(t, files["go.mod"], "go 1.27.1\n")
@@ -4310,7 +4310,7 @@ jobs:
 			require.Contains(t, files["go.mod"], "go 1.28.0\n")
 			require.Contains(t, files["mise.toml"], `go = "1.28.0"`)
 			require.Contains(t, files["internal/greeting/greeting_test.go"], `"github.com/acme/ledger/internal/greeting"`)
-			require.Contains(t, files["README.md"], "`github.com/acme/ledger`")
+			require.Contains(t, files["docs/development.md"], "`github.com/acme/ledger`")
 			for path, contents := range files {
 				require.NotContains(t, contents, "github.com/hpcsc/my-tool", path)
 				require.NotContains(t, contents, "1.27.1", path)
@@ -4348,26 +4348,46 @@ jobs:
 			}
 		})
 
-		t.Run("the README of go names the module, the install of the tools, the unit tests and the hook, and only paths and tasks that the repo has", func(t *testing.T) {
-			_, files := writtenGo(t, nil)
-			readme := files["README.md"]
-
-			require.True(t, strings.HasPrefix(readme, "# my-tool\n"))
-			for _, part := range []string{"`github.com/hpcsc/my-tool`", "mise install", "task test:unit", "task hook:setup"} {
-				require.Contains(t, readme, part)
-			}
-			for _, path := range regexp.MustCompile("`([A-Za-z0-9_-]*[./][A-Za-z0-9_./-]*)`").FindAllStringSubmatch(readme, -1) {
-				if path[1] == "github.com/hpcsc/my-tool" {
+		// onlyNamesOf finds each path and each task that a document names and that the repo does not have.
+		onlyNamesOf := func(t *testing.T, document string, files map[string]string, module string) {
+			t.Helper()
+			for _, path := range regexp.MustCompile("`([A-Za-z0-9_-]*[./][A-Za-z0-9_./-]*)`").FindAllStringSubmatch(document, -1) {
+				if path[1] == module || strings.HasPrefix(path[1], "route.") {
 					continue
 				}
 				require.True(t, slices.ContainsFunc(slices.Collect(maps.Keys(files)), func(file string) bool {
 					return file == path[1] || strings.HasPrefix(file, path[1]+"/")
 				}), path[1])
 			}
+			for _, link := range regexp.MustCompile(`\]\(([^):]+)\)`).FindAllStringSubmatch(document, -1) {
+				require.Contains(t, files, link[1])
+			}
 			tasks := tasksOf(t, files)
-			for _, task := range regexp.MustCompile(`task ([a-z0-9:-]+)`).FindAllStringSubmatch(readme, -1) {
+			for _, task := range regexp.MustCompile(`task ([a-z0-9:-]+)`).FindAllStringSubmatch(document, -1) {
 				require.Contains(t, tasks, task[1])
 			}
+		}
+
+		t.Run("the README of go has the summary and the documents, and no text for developers, and names only paths that the repo has", func(t *testing.T) {
+			_, files := writtenGo(t, map[string]string{"summary": "Shows the jobs of a queue."})
+			readme := files["README.md"]
+
+			require.True(t, strings.HasPrefix(readme, "# my-tool\n\nShows the jobs of a queue.\n"), readme)
+			require.Contains(t, readme, "[docs/development.md](docs/development.md)")
+			for _, part := range []string{"internal/greeting", "mise", "task ", "hooks/"} {
+				require.NotContains(t, readme, part)
+			}
+			onlyNamesOf(t, readme, files, "")
+		})
+
+		t.Run("docs/development.md of go names the module, the install of the tools, the unit tests and the hook, and only paths and tasks that the repo has", func(t *testing.T) {
+			_, files := writtenGo(t, nil)
+			development := files["docs/development.md"]
+
+			for _, part := range []string{"`github.com/hpcsc/my-tool`", "`internal/greeting`", "mise install", "task test:unit", "task hook:setup"} {
+				require.Contains(t, development, part)
+			}
+			onlyNamesOf(t, development, files, "github.com/hpcsc/my-tool")
 		})
 
 		t.Run("with no summary, the README of each starter of cli tells the person to write one", func(t *testing.T) {
@@ -4393,6 +4413,33 @@ jobs:
 			}
 		})
 
+		t.Run("with cli, the README of each target gives the command that installs the CLI with the script of the repo", func(t *testing.T) {
+			for _, starterName := range targetsOf(t, "cli") {
+				files := writtenTarget(t, starterName, nil, withoutValues("cli"))
+
+				require.Contains(t, files["README.md"], "sh <(curl -fsSL https://raw.githubusercontent.com/hpcsc/my-tool/main/scripts/install.sh)", starterName)
+				require.Contains(t, files["README.md"], "`my-tool update`", starterName)
+				require.Contains(t, files, "scripts/install.sh", starterName)
+				require.NotContains(t, writtenTarget(t, starterName, nil, nil)["README.md"], "install.sh", starterName)
+			}
+		})
+
+		t.Run("the README of each target of cli links each document in docs, also the documents of the other features", func(t *testing.T) {
+			for _, starterName := range targetsOf(t, "cli") {
+				features := withoutValues("cli", "cli-extensions")
+				if slices.Contains(targetsOf(t, "cli-auth"), starterName) {
+					features = withoutValues("cli-auth", "cli-extensions")
+				}
+				files := writtenTarget(t, starterName, nil, features)
+
+				for path := range files {
+					if strings.HasPrefix(path, "docs/") && strings.HasSuffix(path, ".md") {
+						require.Contains(t, files["README.md"], "| ["+path+"]("+path+") | ", starterName)
+					}
+				}
+			}
+		})
+
 		writtenChiAPI := func(t *testing.T, given map[string]string) (string, map[string]string) {
 			t.Helper()
 			starter, err := repoCatalog().Starter("chi-api")
@@ -4409,7 +4456,7 @@ jobs:
 
 			require.ElementsMatch(t, []string{
 				"go.mod", ".gitignore", "mise.toml", "Taskfile.yml", "Taskfile.api.yml", "Taskfile.test.yml", "Dockerfile", ".github/workflows/ci.yml",
-				"hooks/pre-push", "scripts/libs/git-hook-prepush.sh", "README.md",
+				"hooks/pre-push", "scripts/libs/git-hook-prepush.sh", "README.md", "docs/development.md",
 				"cmd/api/main.go", "internal/config/config.go", "internal/server/server.go",
 				"internal/middleware/request_logger.go", "internal/middleware/request_logger_test.go",
 				"internal/middleware/request/clock.go", "internal/middleware/request/clock_fake.go", "internal/middleware/request/clock_real.go",
@@ -4435,7 +4482,7 @@ jobs:
 			require.Contains(t, files["Dockerfile"], "-X 'github.com/acme/ledger/internal/use_cases/root.Version=${VERSION}'")
 			require.Contains(t, files["Taskfile.api.yml"], "-X 'github.com/acme/ledger/internal/use_cases/root.Version=${VERSION}'")
 			require.Contains(t, files["cmd/api/main.go"], `"github.com/acme/ledger/internal/server"`)
-			require.Contains(t, files["README.md"], "`github.com/acme/ledger`")
+			require.Contains(t, files["docs/development.md"], "`github.com/acme/ledger`")
 			for path, contents := range files {
 				require.NotContains(t, contents, "github.com/hpcsc/my-api", path)
 				require.NotContains(t, contents, "1.27.1", path)
@@ -4581,26 +4628,28 @@ add_to:
 			}
 		})
 
-		t.Run("the README of chi-api names the module, the install of the tools, the run of the API with a setting, the unit tests and the hook, and only paths and tasks that the repo has", func(t *testing.T) {
-			_, files := writtenChiAPI(t, nil)
+		t.Run("the README of chi-api tells how to run the API with a setting, and names only paths and tasks that the repo has", func(t *testing.T) {
+			_, files := writtenChiAPI(t, map[string]string{"summary": "Keeps the users."})
 			readme := files["README.md"]
 
-			require.True(t, strings.HasPrefix(readme, "# my-api\n"))
-			for _, part := range []string{"`github.com/hpcsc/my-api`", "mise install", "task api:run", "PORT=8080 task api:run", "task test:unit", "task hook:setup"} {
+			require.True(t, strings.HasPrefix(readme, "# my-api\n\nKeeps the users.\n\n## Run the API\n"), readme)
+			for _, part := range []string{"mise install", "task api:run", "PORT=8080 task api:run"} {
 				require.Contains(t, readme, part)
 			}
-			for _, path := range regexp.MustCompile("`([A-Za-z0-9_-]*[./][A-Za-z0-9_./-]*)`").FindAllStringSubmatch(readme, -1) {
-				if path[1] == "github.com/hpcsc/my-api" || strings.HasPrefix(path[1], "route.") {
-					continue
-				}
-				require.True(t, slices.ContainsFunc(slices.Collect(maps.Keys(files)), func(file string) bool {
-					return file == path[1] || strings.HasPrefix(file, path[1]+"/")
-				}), path[1])
+			for _, part := range []string{"task test:unit", "task hook:setup", "internal/"} {
+				require.NotContains(t, readme, part)
 			}
-			tasks := tasksOf(t, files)
-			for _, task := range regexp.MustCompile(`task ([a-z0-9:-]+)`).FindAllStringSubmatch(readme, -1) {
-				require.Contains(t, tasks, task[1])
+			onlyNamesOf(t, readme, files, "")
+		})
+
+		t.Run("docs/development.md of chi-api names the module, the install of the tools, the build, the unit tests, the hook and how to add a route, and only paths and tasks that the repo has", func(t *testing.T) {
+			_, files := writtenChiAPI(t, nil)
+			development := files["docs/development.md"]
+
+			for _, part := range []string{"`github.com/hpcsc/my-api`", "mise install", "task api:build", "task test:unit", "task hook:setup", "## Add a Route"} {
+				require.Contains(t, development, part)
 			}
+			onlyNamesOf(t, development, files, "github.com/hpcsc/my-api")
 		})
 	})
 

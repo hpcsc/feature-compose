@@ -18,6 +18,9 @@ files:
     when: api-auth.method == "oauth" || store-key
 
 add_to:
+  readme.documents:
+    - path: docs/cli-auth.md
+      tells: How the CLI gets and keeps its credential for the API.
   cli.commands:
     - code: newAuthCommand()
   gomod.requires:

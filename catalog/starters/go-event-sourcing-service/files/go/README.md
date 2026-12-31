@@ -89,6 +89,17 @@ ALLOWED_ORIGINS=https://app.example.com task api:run
 The API answers a request from an allowed origin with `Access-Control-Allow-Origin`. To the preflight of an
 allowed origin, it allows the method and the headers that the preflight asks for. A request from another
 origin gets no CORS header, so the browser does not give the answer to the web app.
+{{- range items "readme.programs" }}
+
+## Install the CLI
+
+```sh
+sh <(curl -fsSL https://raw.githubusercontent.com/{{ githubRepository (option "starter.module") }}/main/{{ .script }})
+```
+
+The script needs `curl` and `jq`. It asks for the release channel and the directory. To install a later release, run
+`{{ kebab $.Name }} update`.
+{{- end }}
 
 ## Test
 
@@ -136,6 +147,16 @@ Replace the account example with your own domain:
 - `internal/api/use_cases/account`: the HTTP handler
 - the migrations of the read model: `account_balances` and its status column
 - the consumers in `cmd/catchup/main.go`, and the routes in `internal/api/use_cases/register.go`
+
+## Documents
+
+| Document | Tells |
+| --- | --- |
+{{- range items "readme.documents" }}
+| [{{ .path }}]({{ .path }}) | {{ .tells }} |
+{{- end }}
+| [docs/event-subscription.md](docs/event-subscription.md) | The write path, the read loop, and how to choose the kind of consumer. |
+| [docs/event-model-account.md](docs/event-model-account.md) | The event model of the example domain. |
 
 ## Layout
 

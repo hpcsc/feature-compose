@@ -3217,7 +3217,7 @@ files:
 			added, _ := addedAndChangedByCLIAuth(t, "go-event-sourcing-service", "api-key")
 
 			require.ElementsMatch(t, []string{
-				"internal/credential/credential.go", "internal/credential/command.go", "internal/credential/config.go",
+				"internal/credential/credential.go", "internal/credential/command.go", "internal/credential/provider.go", "internal/credential/env.go", "internal/credential/config.go",
 				"internal/credential/credential_test.go", "internal/cli/auth.go", "e2e/tests/auth.test.ts", "docs/cli-auth.md",
 				"internal/apiclient/client.go", "internal/apiclient/client_test.go",
 			}, slices.Collect(maps.Keys(added)))
@@ -3235,7 +3235,7 @@ files:
 			added, _ := addedAndChangedByCLIAuth(t, "go-event-sourcing-service", "oauth")
 
 			require.ElementsMatch(t, []string{
-				"internal/credential/credential.go", "internal/credential/command.go", "internal/credential/config.go", "internal/credential/credential_test.go",
+				"internal/credential/credential.go", "internal/credential/command.go", "internal/credential/provider.go", "internal/credential/env.go", "internal/credential/config.go", "internal/credential/credential_test.go",
 				"internal/credential/issuer.go", "internal/credential/oauth_setting.go", "internal/credential/login.go", "internal/credential/login_test.go",
 				"internal/credential/tokens.go", "internal/credential/tokens_test.go", "internal/credential/test_issuer_test.go", "internal/credential/test_api_test.go",
 				"internal/credential/store.go", "internal/credential/store_test.go", "internal/credential/api_url.go", "internal/credential/api_url_test.go",
@@ -3361,7 +3361,7 @@ files:
 			added, _ := addedAndChangedByCLIAuth(t, "go-event-sourcing-service", "stored api-key")
 
 			require.ElementsMatch(t, []string{
-				"internal/credential/credential.go", "internal/credential/command.go", "internal/credential/config.go", "internal/credential/credential_test.go",
+				"internal/credential/credential.go", "internal/credential/command.go", "internal/credential/provider.go", "internal/credential/env.go", "internal/credential/config.go", "internal/credential/credential_test.go",
 				"internal/credential/store.go", "internal/credential/store_test.go", "internal/credential/api_url.go", "internal/credential/api_url_test.go",
 				"internal/cli/auth.go", "e2e/tests/auth.test.ts", "docs/cli-auth.md", "internal/apiclient/client.go", "internal/apiclient/client_test.go",
 			}, slices.Collect(maps.Keys(added)))

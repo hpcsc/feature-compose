@@ -104,7 +104,8 @@ flowchart LR
 
    `feature-compose catalog list --known` lists the known catalogs. To add another catalog, give its git URL or
    its folder, for example `feature-compose catalog add team git@github.com:team/catalog.git`.
-   `feature-compose catalog sync` gets the newest commit of each catalog later.
+   `feature-compose catalog sync` gets the newest commit of each catalog later. The form of `new` also shows when a
+   catalog has a newer version, and ctrl+s gets it.
 
 3. See the starters and the features of the catalog. In a terminal, `show` opens a tree that you can
    browse:

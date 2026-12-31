@@ -136,7 +136,8 @@ of its starters. So a user who adds a catalog trusts its owner.
 - `catalog add` says that the catalog can run commands, and names the source.
 - The preview of `new` lists each command that `new` will run: the `generate` command and each `after_render`
   command of each folder, in the order in which `new` runs them.
-- `new` never gets new content. Only `catalog sync` does, so a catalog cannot change between two runs of `new`.
+- `new` never gets new content on its own. Only `catalog sync` and ctrl+s in the form of `new` do, so a catalog does
+  not change between two runs of `new` without an action of the user.
 
 ### Phase 2
 
@@ -162,7 +163,7 @@ of its starters. So a user who adds a catalog trusts its owner.
 | A catalog that the user removes after a repo was made | The repo does not change. Its `.feature-compose.yml` still names the catalog |
 | `add starter` or `add feature` for a catalog from a git URL | It stops, because the next `sync` removes the change. A change goes to the repo of the catalog, or to a catalog from a local folder |
 | A config file with the old key `catalog:` | The tool stops. The message tells the user to run `catalog add` |
-| No network | `new` works from the clones. `catalog add` and `catalog sync` stop with the message of git |
+| No network | `new` works from the clones, and its form shows no text about a newer version. `catalog add` and `catalog sync` stop with the message of git |
 
 ## Decisions
 
@@ -172,7 +173,8 @@ decisions that change what a user sees:
 - git, not the GitHub API, gets each catalog (D1).
 - A repo takes its features only from the catalog of its starter (D3).
 - The subcommands are `add`, `list`, `sync`, `remove` and `set` (D4).
-- `new` gives no warning for a catalog that is old (D5), and it never gets new content (D13).
+- `new` gives no warning for a catalog that is old, but its form shows the version and a newer one (D5). `new` never
+  gets new content on its own (D13).
 - The key `catalog:` goes away, and the config holds only named catalogs (D6).
 - A starter has a full name, and a short name works while it is unique (D7).
 - `catalog add` checks only that the path holds a catalog (D14).

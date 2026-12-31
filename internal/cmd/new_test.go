@@ -20,6 +20,7 @@ import (
 
 	"github.com/creack/pty"
 	"github.com/hpcsc/feature-compose/internal/catalog"
+	"github.com/hpcsc/feature-compose/internal/registry"
 	"github.com/stretchr/testify/require"
 )
 
@@ -51,7 +52,7 @@ folders:
 	runNewWithStatus := func(t *testing.T, files fstest.MapFS, arguments ...string) (printed, status string, err error) {
 		t.Helper()
 		var out, errOut bytes.Buffer
-		command := newNewCommand(loaded(files), version)
+		command := newNewCommand(loaded(files), registry.Open, version)
 		command.Reader = strings.NewReader("")
 		command.Writer = &out
 		command.ErrWriter = &errOut
@@ -87,7 +88,7 @@ folders:
 				time.Sleep(50 * time.Millisecond)
 			}
 		}()
-		command := newNewCommand(loaded(files), version)
+		command := newNewCommand(loaded(files), registry.Open, version)
 		command.Reader, command.Writer, command.ErrWriter = tty, tty, tty
 
 		runErr := command.Run(ctx, append([]string{"new"}, arguments...))
@@ -173,7 +174,7 @@ folders:
 			})
 			command := newNewCommand(func(context.Context, string) (catalog.Catalogs, error) {
 				return catalog.Catalogs{}, errors.New("no config file")
-			}, version)
+			}, registry.Open, version)
 			command.Writer, command.ErrWriter = io.Discard, io.Discard
 
 			err := command.Run(context.Background(), []string{"new", "--catalog", catalogDir, "other", "my-repo"})
@@ -363,7 +364,7 @@ folders:
 		t.Run("a closing message that cannot be written stops new with an error", func(t *testing.T) {
 			t.Chdir(t.TempDir())
 			output := filepath.Join(t.TempDir(), "my-service")
-			command := newNewCommand(loaded(starterFiles("")), version)
+			command := newNewCommand(loaded(starterFiles("")), registry.Open, version)
 			command.Writer, command.ErrWriter = failingWriter{}, io.Discard
 
 			err := command.Run(context.Background(), []string{"new", "service", "my-service", "--output-dir", output})
@@ -433,7 +434,7 @@ folders:
 			for _, arguments := range [][]string{{"--no-prompt"}, {}} {
 				t.Chdir(t.TempDir())
 				output := filepath.Join(t.TempDir(), "my-service")
-				command := newNewCommand(loaded(starterFiles("")), version)
+				command := newNewCommand(loaded(starterFiles("")), registry.Open, version)
 				command.Writer, command.ErrWriter, command.Reader = io.Discard, io.Discard, failingReader{t: t}
 
 				err := command.Run(context.Background(), append([]string{"new", "service", "my-service", "--output-dir", output}, arguments...))
@@ -582,7 +583,7 @@ folders:
 			var out bytes.Buffer
 			command := newNewCommand(func(context.Context, string) (catalog.Catalogs, error) {
 				return catalog.NewCatalogs(catalog.FromOrigin(starterFiles(""), origin)), nil
-			}, version)
+			}, registry.Open, version)
 			command.Reader, command.Writer, command.ErrWriter = strings.NewReader(""), &out, io.Discard
 			require.NoError(t, command.Run(t.Context(), append([]string{"new", "service", "my-service"}, arguments...)))
 			return out.String()
@@ -738,7 +739,7 @@ folders:
 			var printed bytes.Buffer
 			command := newNewCommand(func(context.Context, string) (catalog.Catalogs, error) {
 				return catalog.Catalogs{}, errors.New("no config file at /home/config.yml")
-			}, version)
+			}, registry.Open, version)
 			command.Writer, command.ErrWriter = &printed, &printed
 
 			err := command.Run(context.Background(), []string{"new", "service", "my-service", "--dry-run"})
@@ -749,7 +750,7 @@ folders:
 
 		t.Run("a preview that cannot be written stops --dry-run with an error", func(t *testing.T) {
 			t.Chdir(t.TempDir())
-			command := newNewCommand(loaded(starterFiles("")), version)
+			command := newNewCommand(loaded(starterFiles("")), registry.Open, version)
 			command.Writer, command.ErrWriter = failingWriter{}, io.Discard
 
 			err := command.Run(context.Background(), []string{"new", "service", "my-service", "--dry-run"})
@@ -887,7 +888,7 @@ folders:
 					_ = tty.Close()
 					_ = master.Close()
 				})
-				command := newNewCommand(loaded(withFeatures()), version)
+				command := newNewCommand(loaded(withFeatures()), registry.Open, version)
 				command.Reader, command.Writer, command.ErrWriter = io.Reader(strings.NewReader("")), io.Writer(io.Discard), io.Discard
 				if test.readerIsTerminal {
 					command.Reader = tty
@@ -1133,7 +1134,7 @@ folders:
 			t.Chdir(workingFolder)
 			command := newNewCommand(func(context.Context, string) (catalog.Catalogs, error) {
 				return catalog.Catalogs{}, errors.New("no config file at /home/config.yml")
-			}, version)
+			}, registry.Open, version)
 			command.Writer, command.ErrWriter = io.Discard, io.Discard
 
 			err := command.Run(context.Background(), []string{"new", "service", "my-service"})

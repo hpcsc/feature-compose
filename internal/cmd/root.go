@@ -31,7 +31,7 @@ func newCommand() *cli.Command {
 		Version:               version.Current(),
 		EnableShellCompletion: true,
 		Commands: []*cli.Command{
-			newNewCommand(catalogsInConfig, version.Current()),
+			newNewCommand(catalogsInConfig, registry.Open, version.Current()),
 			newShowCommand(catalogsInConfig),
 			newCheckCommand(catalogsInConfig),
 			newCatalogCommand(registry.Open, knownCatalogs),

@@ -1,11 +1,13 @@
 package form
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/bubbles/cursor"
 	"github.com/charmbracelet/bubbles/help"
@@ -17,10 +19,13 @@ import (
 	"github.com/hpcsc/feature-compose/internal/screen"
 )
 
+// checkTime is short because the form works without the answer.
+const checkTime = 5 * time.Second
+
 var errCanceled = errors.New("you canceled new, so it wrote no file")
 
 var keys = struct {
-	next, previous, down, up, listDown, listUp, enter, space, quit, back, write, move, listMove, edit, choose, selectFeature, scroll key.Binding
+	next, previous, down, up, listDown, listUp, enter, space, quit, back, write, move, listMove, edit, choose, selectFeature, scroll, sync key.Binding
 }{
 	next:     key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "next")),
 	previous: key.NewBinding(key.WithKeys("shift+tab")),
@@ -40,6 +45,7 @@ var keys = struct {
 	choose:        key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "choose")),
 	selectFeature: key.NewBinding(key.WithKeys(" "), key.WithHelp("space", "select")),
 	scroll:        key.NewBinding(key.WithKeys("up", "down"), key.WithHelp("↑/↓", "scroll")),
+	sync:          key.NewBinding(key.WithKeys("ctrl+s"), key.WithHelp("ctrl+s", "sync the catalog")),
 }
 
 var _ tea.Model = Model{}
@@ -49,7 +55,28 @@ type refusedText struct {
 	problem string
 }
 
+type newestMsg struct {
+	catalogName string
+	commit      string
+	err         error
+}
+
+type syncedMsg struct {
+	catalogs Catalogs
+	err      error
+}
+
+type catalogState struct {
+	newer   bool
+	note    string
+	problem string
+}
+
 type Model struct {
+	ctx       context.Context
+	versions  Versions
+	states    map[string]catalogState
+	syncing   bool
 	draft     draft
 	focus     row
 	cursor    int
@@ -67,17 +94,23 @@ type Model struct {
 	confirmed bool
 }
 
-func New(catalogs Catalogs, starterName, name string, given map[string]string, givenByFeature map[string]map[string]string) (Model, error) {
+func New(ctx context.Context, catalogs Catalogs, versions Versions, starterName, name string, given map[string]string, givenByFeature map[string]map[string]string) (Model, error) {
 	d, err := newDraft(catalogs, starterName, name, given, givenByFeature)
 	if err != nil {
 		return Model{}, err
 	}
-	m := Model{draft: d, help: help.New()}
+	m := Model{ctx: ctx, versions: versions, draft: d, help: help.New()}
 	return m.focused(firstFocusable(d.fields()), 1).laidOut(), nil
 }
 
 func (m Model) Init() tea.Cmd {
-	return nil
+	var checks []tea.Cmd
+	for _, catalogName := range slices.Sorted(maps.Keys(m.draft.definitions.Catalogs)) {
+		if m.draft.commitOf(catalogName) != "" {
+			checks = append(checks, m.check(catalogName))
+		}
+	}
+	return tea.Batch(checks...)
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -85,7 +118,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		return m.laidOut(), nil
+	case newestMsg:
+		return m.withNewest(msg).laidOut(), nil
+	case syncedMsg:
+		return m.synced(msg).laidOut(), nil
 	case tea.KeyMsg:
+		if m.syncing {
+			if key.Matches(msg, keys.quit) {
+				return m, tea.Quit
+			}
+			return m, nil
+		}
 		if m.reviewing {
 			return m.updateReview(msg)
 		}
@@ -138,6 +181,8 @@ func (m Model) updateForm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case key.Matches(msg, keys.quit):
 		return m, tea.Quit
+	case key.Matches(msg, keys.sync):
+		return m.startedSync()
 	case key.Matches(msg, keys.next):
 		m = m.moved(1)
 	case key.Matches(msg, keys.previous):
@@ -158,6 +203,85 @@ func (m Model) updateForm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m = m.spaced(f)
 	}
 	return m.laidOut(), cmd
+}
+
+func (m Model) check(catalogName string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(m.ctx, checkTime)
+		defer cancel()
+		commit, err := m.versions.Newest(ctx, catalogName)
+		return newestMsg{catalogName: catalogName, commit: commit, err: err}
+	}
+}
+
+func (m Model) withNewest(msg newestMsg) Model {
+	if msg.err != nil || msg.commit == "" {
+		return m
+	}
+	if msg.commit == m.draft.commitOf(msg.catalogName) {
+		return m.withState(msg.catalogName, catalogState{note: "the newest version"})
+	}
+	return m.withState(msg.catalogName, catalogState{newer: true, note: "newer version: ctrl+s gets it"})
+}
+
+func (m Model) withState(catalogName string, state catalogState) Model {
+	m.states = maps.Clone(m.states)
+	if m.states == nil {
+		m.states = map[string]catalogState{}
+	}
+	m.states[catalogName] = state
+	return m
+}
+
+func (m Model) startedSync() (tea.Model, tea.Cmd) {
+	catalogNames := m.draft.syncableCatalogs()
+	if len(catalogNames) == 0 {
+		return m, nil
+	}
+	for _, catalogName := range catalogNames {
+		m = m.withState(catalogName, catalogState{note: "gets the newest version…"})
+	}
+	m.syncing = true
+	return m.laidOut(), func() tea.Msg {
+		catalogs, err := m.versions.Sync(m.ctx, catalogNames)
+		return syncedMsg{catalogs: catalogs, err: err}
+	}
+}
+
+func (m Model) synced(msg syncedMsg) Model {
+	m.syncing = false
+	catalogNames := m.draft.syncableCatalogs()
+	var problems []string
+	if msg.err != nil {
+		problems = append(problems, msg.err.Error())
+	}
+	before := m.draft
+	if msg.catalogs != nil {
+		reloaded, refused, err := m.draft.reloaded(msg.catalogs)
+		switch {
+		case err != nil && m.draft.starterGiven:
+			problems = append(problems, "The form keeps the older version, because the newer one does not fit: "+err.Error())
+		case err != nil:
+			problems = append(problems, "The newer version does not fit, so choose a starter again: "+err.Error())
+		case len(refused) > 0:
+			problems = append(problems, "The newer version does not accept these answers, so the form removed them: "+strings.Join(refused, ", ")+".")
+		}
+		m.draft = reloaded
+	}
+	for _, catalogName := range catalogNames {
+		state := catalogState{problem: strings.Join(problems, "\n")}
+		switch old := before.commitOf(catalogName); {
+		case old != m.draft.commitOf(catalogName):
+			state.note = "updated from " + catalog.ShortCommit(old)
+		case len(problems) == 0:
+			state.note = "the newest version"
+		}
+		m = m.withState(catalogName, state)
+	}
+	if m.focusedField().control == textControl {
+		m = m.focused(m.focus, 1)
+	}
+	return m
 }
 
 func (m Model) down(f field) Model {
@@ -415,6 +539,12 @@ func (m Model) stateOf(f field) fieldState {
 	if refused, isRefused := m.refused[f.row]; isRefused {
 		state.problems = append(state.problems, refused.problem)
 	}
+	if of := m.states[f.row.catalog]; f.row.kind == catalogKind {
+		state.note = of.note
+		if of.problem != "" {
+			state.problems = append(state.problems, of.problem)
+		}
+	}
 	if state.focused && m.message != "" {
 		state.problems = append(state.problems, m.message)
 	}
@@ -441,13 +571,20 @@ func (m Model) footerKeys() []key.Binding {
 		}
 		return []key.Binding{keys.back, keys.scroll, keys.quit}
 	}
+	if m.syncing {
+		return []key.Binding{keys.quit}
+	}
+	ofField := []key.Binding{keys.write, keys.move}
 	switch m.focusedField().control {
 	case textControl:
-		return []key.Binding{keys.edit, keys.move, keys.enter, keys.quit}
+		ofField = []key.Binding{keys.edit, keys.move, keys.enter}
 	case selectControl:
-		return []key.Binding{keys.listMove, keys.choose, keys.next, keys.quit}
+		ofField = []key.Binding{keys.listMove, keys.choose, keys.next}
 	case checklistControl:
-		return []key.Binding{keys.listMove, keys.selectFeature, keys.next, keys.quit}
+		ofField = []key.Binding{keys.listMove, keys.selectFeature, keys.next}
 	}
-	return []key.Binding{keys.write, keys.move, keys.quit}
+	if slices.ContainsFunc(m.draft.shownCatalogs(), func(catalogName string) bool { return m.states[catalogName].newer }) {
+		ofField = append(ofField, keys.sync)
+	}
+	return append(ofField, keys.quit)
 }

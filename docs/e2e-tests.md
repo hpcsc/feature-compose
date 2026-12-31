@@ -87,6 +87,9 @@ and `XDG_CONFIG_HOME=/dev/null`, so the git config of the machine does not chang
 The test of the known catalogs serves an index on a local HTTP server, and points the CLI at it with
 `FEATURE_COMPOSE_INDEX_URL`.
 
+One test adds a commit to the source after `catalog add`, and opens the form of `new`. It waits until the form shows
+that there is a newer version, presses ctrl+s, and makes a repo from a starter that only the new commit has.
+
 One test opens the TUI of `catalog` in the pseudo-terminal, syncs with `S`, and stops it with `q`. Two other tests
 start the CLI in the pseudo-terminal, where git and ssh have a terminal that they can ask on. In the first
 test, the source is on a local HTTP server that asks for a password, and the test passes only when the CLI stops at

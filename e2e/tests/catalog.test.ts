@@ -67,6 +67,38 @@ describe('feature-compose catalog', () => {
     )
   })
 
+  it('shows in the form of new that the catalog has a newer version, gets it with ctrl+s, keeps the name, and makes a repo from a starter of the newer version', async () => {
+    const source = scratchDir()
+    git(source, ['init', '--quiet', '--initial-branch=main'])
+    const firstCommit = commitStarter(source, 'first')
+    const dir = scratchDir()
+    const env = { XDG_CONFIG_HOME: scratchDir(), XDG_DATA_HOME: scratchDir(), ...noGitConfigOfTheMachine }
+    const added = await runCli(dir, ['catalog', 'add', 'team', `file://${source}`, '--path', 'catalog'], env)
+    expect(added.status, added.stderr).toBe(0)
+    const secondCommit = commitStarter(source, 'second')
+
+    const session = await openCli(dir, ['new'], env)
+    await session.waitForText('newer version: ctrl+s gets it', { timeout: 15_000 })
+    expect(await session.text()).toContain(`team at ${firstCommit.slice(0, 7)}, `)
+    await session.type('my-repo')
+    await session.press(['ctrl', 's'])
+    await session.waitForText(`updated from ${firstCommit.slice(0, 7)}`)
+    const synced = await session.text()
+    expect(synced).toContain(`team at ${secondCommit.slice(0, 7)}, `)
+    expect(synced).toContain('name     my-repo')
+    await session.press('tab')
+    await session.waitForText('○ team/second')
+    await session.press('j')
+    await session.press('enter')
+    await session.waitForText('▐ Write the repo ▌')
+    await session.press('enter')
+    await session.waitForText('Write the repo?')
+    await session.press('enter')
+    await session.waitForText('EXIT:0', { timeout: 15_000 })
+
+    expect(readFileSync(join(dir, 'my-repo', '.feature-compose.yml'), 'utf8')).toContain(`  commit: ${secondCommit}\nstarter: second\n`)
+  })
+
   it('stops with the message about git clone when git cannot read the source, and adds no catalog', async () => {
     const missing = `file://${join(scratchDir(), 'missing')}`
     const dir = scratchDir()

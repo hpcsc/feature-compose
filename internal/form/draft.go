@@ -1,6 +1,7 @@
 package form
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"slices"
@@ -17,6 +18,13 @@ const (
 type Catalogs interface {
 	Definitions() (catalog.Definitions, error)
 	Starter(name string) (catalog.Starter, error)
+}
+
+// Versions finds and gets newer content of the catalogs. Newest gives the empty text when there can be none. Sync
+// gives the catalogs also when it gives an error, unless it cannot read them.
+type Versions interface {
+	Newest(ctx context.Context, catalogName string) (string, error)
+	Sync(ctx context.Context, catalogNames []string) (Catalogs, error)
 }
 
 type draft struct {
@@ -49,6 +57,55 @@ func newDraft(catalogs Catalogs, starterName, name string, given map[string]stri
 		return d, nil
 	}
 	return d.withStarter(starterName)
+}
+
+// reloaded keeps each answer that the new content of the catalogs accepts, and names the others. When the new content
+// does not accept the starter, it gives an error, and a draft with no starter. The draft stays as it was when the
+// command line gives the starter, because the form cannot change it.
+func (d draft) reloaded(catalogs Catalogs) (draft, []string, error) {
+	definitions, err := catalogs.Definitions()
+	if err != nil {
+		return d, nil, err
+	}
+	reloaded := d
+	reloaded.catalogs, reloaded.definitions = catalogs, definitions
+	if d.starterName == "" {
+		return reloaded, nil, nil
+	}
+	withNoStarter := draft{catalogs: catalogs, definitions: definitions, name: d.name, nameGiven: d.nameGiven, given: d.given, givenByFeature: d.givenByFeature}
+	reloaded.answers = catalog.Answers{}
+	if reloaded, err = reloaded.withStarter(d.starterName); err != nil {
+		if d.starterGiven {
+			return d, nil, err
+		}
+		return withNoStarter, nil, err
+	}
+	var refused []string
+	keep := func(answers catalog.Answers, label string) {
+		answers, selection, err := reloaded.selected(reloaded.starter, answers)
+		if err != nil {
+			refused = append(refused, label)
+			return
+		}
+		reloaded.answers, reloaded.selection = answers, selection
+	}
+	for _, featureName := range d.answers.Features {
+		answers := reloaded.answers
+		answers.Features = append(slices.Clone(answers.Features), featureName)
+		keep(answers, "the feature "+featureName)
+	}
+	for _, optionName := range slices.Sorted(maps.Keys(d.answers.StarterValues)) {
+		keep(reloaded.answers.WithValue("", optionName, d.answers.StarterValues[optionName]), "the option "+optionName)
+	}
+	for _, featureName := range slices.Sorted(maps.Keys(d.answers.FeatureValues)) {
+		if !reloaded.selection.Holds(featureName) {
+			continue
+		}
+		for _, optionName := range slices.Sorted(maps.Keys(d.answers.FeatureValues[featureName])) {
+			keep(reloaded.answers.WithValue(featureName, optionName, d.answers.FeatureValues[featureName][optionName]), "the option "+optionName+" of "+featureName)
+		}
+	}
+	return reloaded, refused, nil
 }
 
 func (d draft) withStarter(starterName string) (draft, error) {
@@ -268,6 +325,14 @@ func (d draft) shownCatalogs() []string {
 		return []string{catalogName}
 	}
 	return slices.Sorted(maps.Keys(d.definitions.Catalogs))
+}
+
+func (d draft) syncableCatalogs() []string {
+	return slices.DeleteFunc(d.shownCatalogs(), func(catalogName string) bool { return d.commitOf(catalogName) == "" })
+}
+
+func (d draft) commitOf(catalogName string) string {
+	return d.definitions.Catalogs[catalogName].Commit
 }
 
 func (d draft) optionFields(featureName string) []field {

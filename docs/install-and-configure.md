@@ -171,7 +171,8 @@ script:
 
 A catalog runs its commands on your machine: the `generate` command and the `after_render` commands of its
 starters. So add only a catalog whose owner you trust. The preview of `new --dry-run` lists each command that
-`new` runs, in the section `Commands`. `new` never gets new content of a catalog. Only `catalog sync` does.
+`new` runs, in the section `Commands`. `new` never gets new content of a catalog on its own. Only
+`catalog sync` and the key ctrl+s in the form of `new` do.
 
 ### The Files
 

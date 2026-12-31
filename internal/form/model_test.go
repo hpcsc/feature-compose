@@ -3,6 +3,8 @@
 package form_test
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"regexp"
@@ -20,6 +22,25 @@ import (
 	"github.com/muesli/termenv"
 	"github.com/stretchr/testify/require"
 )
+
+type fakeVersions struct {
+	newest    map[string]string
+	newestErr error
+	catalogs  form.Catalogs
+	syncErr   error
+	asked     []string
+	synced    [][]string
+}
+
+func (f *fakeVersions) Newest(_ context.Context, catalogName string) (string, error) {
+	f.asked = append(f.asked, catalogName)
+	return f.newest[catalogName], f.newestErr
+}
+
+func (f *fakeVersions) Sync(_ context.Context, catalogNames []string) (form.Catalogs, error) {
+	f.synced = append(f.synced, catalogNames)
+	return f.catalogs, f.syncErr
+}
 
 func TestModel(t *testing.T) {
 	withNeeds := func() fstest.MapFS {
@@ -132,7 +153,7 @@ func TestModel(t *testing.T) {
 	withAlpha := func() map[string]map[string]string { return map[string]map[string]string{"alpha": {}} }
 	openedWith := func(t *testing.T, files fstest.MapFS, starterName, name string, given map[string]string, givenByFeature map[string]map[string]string) form.Model {
 		t.Helper()
-		m, err := form.New(catalog.New(files), starterName, name, given, givenByFeature)
+		m, err := form.New(context.Background(), catalog.New(files), &fakeVersions{}, starterName, name, given, givenByFeature)
 		require.NoError(t, err)
 		return sized(m, 100, 40)
 	}
@@ -157,7 +178,7 @@ func TestModel(t *testing.T) {
 	}
 	openedFrom := func(t *testing.T, catalogs catalog.Catalogs, starterName string, givenByFeature map[string]map[string]string) form.Model {
 		t.Helper()
-		m, err := form.New(catalogs, starterName, "my-service", nil, givenByFeature)
+		m, err := form.New(context.Background(), catalogs, &fakeVersions{}, starterName, "my-service", nil, givenByFeature)
 		require.NoError(t, err)
 		return sized(m, 100, 40)
 	}
@@ -208,7 +229,7 @@ func TestModel(t *testing.T) {
 			"with a height of 0":    {10, 0},
 		} {
 			t.Run("the screen is empty "+name, func(t *testing.T) {
-				m, err := form.New(catalog.New(withNeeds()), "service", "my-service", nil, nil)
+				m, err := form.New(context.Background(), catalog.New(withNeeds()), &fakeVersions{}, "service", "my-service", nil, nil)
 				require.NoError(t, err)
 
 				require.Equal(t, "", sized(m, size[0], size[1]).View())
@@ -852,6 +873,191 @@ func TestModel(t *testing.T) {
 		})
 	})
 
+	t.Run("catalog version", func(t *testing.T) {
+		const oldCommit, newCommit = "11698de8beb416e4510f14ec1c758a80bc54d165", "14023f83c1d2e4b6a9d3e2f7a5b1c0d9e8f7a6b5"
+		starterWith := func(options string) string {
+			return "summary: A service.\n" + options + "folders:\n  go:\n    path: .\n"
+		}
+		catalogOf := func(commit, date string, files map[string]string) catalog.Catalog {
+			fsys := fstest.MapFS{}
+			for path, contents := range files {
+				fsys[path] = &fstest.MapFile{Data: []byte(contents)}
+			}
+			return catalog.FromOrigin(fsys, catalog.Origin{Name: "hpcsc", Source: "https://example.com/hpcsc.git", Commit: commit, Date: date})
+		}
+		older := func() catalog.Catalogs {
+			return catalog.NewCatalogs(catalogOf(oldCommit, "2026-12-01", map[string]string{
+				"starters/service/files/go/main.go": "package main\n",
+				"starters/service/starter.yml":      starterWith("options:\n  region:\n    default: us\n  zone:\n    default: a\n"),
+				"features/cli/feature.yml":          "summary: A CLI.\ntargets: [service]\noptions:\n  mode:\n    default: fast\n",
+				"features/push/feature.yml":         "summary: Push.\ntargets: [service]\n",
+			}))
+		}
+		newer := func() catalog.Catalogs {
+			return catalog.NewCatalogs(catalogOf(newCommit, "2026-12-31", map[string]string{
+				"starters/service/files/go/main.go": "package main\n",
+				"starters/service/starter.yml":      starterWith("options:\n  region:\n    default: us\n    pattern: '^[a-z]+$'\n  zone:\n    default: a\n"),
+				"features/cli/feature.yml":          "summary: A CLI.\ntargets: [service]\noptions:\n  mode:\n    default: fast\n",
+				"features/docs/feature.yml":         "summary: Docs.\ntargets: [service]\n",
+			}))
+		}
+		withOtherStarter := func() catalog.Catalogs {
+			return catalog.NewCatalogs(catalogOf(newCommit, "2026-12-31", map[string]string{"starters/worker/starter.yml": starterWith(""), "starters/worker/files/go/main.go": "package main\n"}))
+		}
+		started := func(t *testing.T, catalogs catalog.Catalogs, versions *fakeVersions, starterName, name string) form.Model {
+			t.Helper()
+			m, err := form.New(t.Context(), catalogs, versions, starterName, name, nil, nil)
+			require.NoError(t, err)
+			m = sized(m, 120, 40)
+			for _, msg := range messagesOf(m.Init()) {
+				next, _ := m.Update(msg)
+				m = next.(form.Model)
+			}
+			return m
+		}
+		catalogRows := func(m form.Model) []string {
+			rows := panelOf(m, "Repo")
+			return rows[slices.IndexFunc(rows, func(row string) bool { return strings.HasPrefix(row, "  catalog") }):]
+		}
+
+		t.Run("a newer commit of the source shows the key that gets it, beside the version and in the footer", func(t *testing.T) {
+			m := started(t, older(), &fakeVersions{newest: map[string]string{"hpcsc": newCommit}}, "service", "")
+
+			require.Equal(t, []string{"  catalog  hpcsc at 11698de, 1 December 2026  newer version: ctrl+s gets it"}, catalogRows(m))
+			require.Contains(t, footerOf(m), "ctrl+s sync the catalog")
+		})
+
+		t.Run("the commit of the source says that this is the newest version, and the footer has no key for it", func(t *testing.T) {
+			m := started(t, older(), &fakeVersions{newest: map[string]string{"hpcsc": oldCommit}}, "service", "")
+
+			require.Equal(t, []string{"  catalog  hpcsc at 11698de, 1 December 2026  the newest version"}, catalogRows(m))
+			require.NotContains(t, footerOf(m), "ctrl+s")
+		})
+
+		for name, versions := range map[string]*fakeVersions{
+			"a source that does not answer, for example with no network,": {newestErr: errors.New("git cannot read the source")},
+			"a ref that names one commit":                                 {},
+		} {
+			t.Run(name+" shows only the version", func(t *testing.T) {
+				m := started(t, older(), versions, "service", "")
+
+				require.Equal(t, []string{"  catalog  hpcsc at 11698de, 1 December 2026"}, catalogRows(m))
+				require.NotContains(t, footerOf(m), "ctrl+s")
+			})
+		}
+
+		t.Run("the form asks the source of each catalog from git, and not of a local folder", func(t *testing.T) {
+			versions := &fakeVersions{}
+
+			started(t, twoCatalogs(), versions, "", "")
+
+			require.Equal(t, []string{"hpcsc"}, versions.asked)
+		})
+
+		t.Run("ctrl+s gets the newer version, and the form shows its features", func(t *testing.T) {
+			versions := &fakeVersions{newest: map[string]string{"hpcsc": newCommit}, catalogs: newer()}
+			m := pressed(started(t, older(), versions, "service", ""), "ctrl+s")
+
+			require.Equal(t, [][]string{{"hpcsc"}}, versions.synced)
+			require.Equal(t, []string{"  catalog  hpcsc at 14023f8, 31 December 2026  updated from 11698de"}, catalogRows(m))
+			require.Equal(t, []string{"  [ ] cli   A CLI.", "  [ ] docs  Docs."}, panelOf(m, "Features"))
+			require.NotContains(t, footerOf(m), "ctrl+s")
+		})
+
+		t.Run("with no starter yet, ctrl+s shows the starters of the newer version", func(t *testing.T) {
+			m := pressed(started(t, older(), &fakeVersions{catalogs: withOtherStarter()}, "", "my-service"), "ctrl+s")
+
+			require.Contains(t, panelOf(m, "Repo")[1], "hpcsc/worker")
+		})
+
+		t.Run("a sync keeps the answers that the newer version accepts, and names the others", func(t *testing.T) {
+			m := started(t, older(), &fakeVersions{catalogs: newer()}, "service", "")
+			m = pressed(m, "a", "p", "p")
+			m = pressed(at(t, m, "region us"), "2")
+			m = pressed(at(t, m, "zone a"), "b")
+			m = pressed(at(t, m, "[ ] cli"), "space")
+			m = pressed(at(t, m, "[ ] push"), "space")
+			m = pressed(at(t, m, "mode fast"), "e", "r")
+
+			m = pressed(m, "ctrl+s")
+
+			screen := strings.Join(strings.Fields(strings.Join(rowsOf(m), " ")), " ")
+			require.Contains(t, screen, "The newer version does not accept these answers, so the form removed them: the feature push, the option region.")
+			for _, kept := range []string{"name app", "region us", "zone ab", "[x] cli", "mode faster"} {
+				require.Contains(t, screen, kept)
+			}
+			require.NotContains(t, screen, "push A")
+		})
+
+		t.Run("while a sync runs, the form takes no key but ctrl+c", func(t *testing.T) {
+			m := started(t, older(), &fakeVersions{catalogs: newer()}, "service", "")
+			next, _ := m.Update(keyMsg("ctrl+s"))
+			running := next.(form.Model)
+
+			require.Equal(t, []string{"  catalog  hpcsc at 11698de, 1 December 2026  gets the newest version…"}, catalogRows(running))
+			require.Equal(t, screenOf(running), screenOf(pressed(running, "x", "tab", "ctrl+s")))
+			_, quit := pressedAndQuit(running, "ctrl+c")
+			require.True(t, quit)
+		})
+
+		t.Run("a sync that finds nothing newer says so", func(t *testing.T) {
+			m := pressed(started(t, older(), &fakeVersions{newestErr: errors.New("no network"), catalogs: older()}, "service", ""), "ctrl+s")
+
+			require.Equal(t, []string{"  catalog  hpcsc at 11698de, 1 December 2026  the newest version"}, catalogRows(m))
+		})
+
+		for name, catalogs := range map[string]form.Catalogs{"and gives the catalogs": older(), "and cannot read the catalogs": nil} {
+			t.Run("a sync that fails "+name+" shows the message under the version, and the form still works", func(t *testing.T) {
+				m := pressed(started(t, older(), &fakeVersions{catalogs: catalogs, syncErr: errors.New("git cannot read the source")}, "service", ""), "ctrl+s")
+
+				require.Equal(t, []string{"  catalog  hpcsc at 11698de, 1 December 2026", "           git cannot read the source"}, catalogRows(m))
+				require.Contains(t, panelOf(pressed(m, "a"), "Repo")[0], "name     a")
+			})
+		}
+
+		t.Run("a newer version without the starter of the command line keeps the older version, and says why", func(t *testing.T) {
+			m := pressed(started(t, older(), &fakeVersions{catalogs: withOtherStarter()}, "service", ""), "ctrl+s")
+
+			screen := strings.Join(strings.Fields(strings.Join(rowsOf(m), " ")), " ")
+			require.Contains(t, screen, "catalog hpcsc at 11698de, 1 December 2026 The form keeps the older version, because the newer one does not fit: unknown starter")
+			require.Contains(t, screen, "[ ] push")
+		})
+
+		t.Run("a newer version without the chosen starter asks for a starter again, and keeps the name", func(t *testing.T) {
+			m := pressed(started(t, older(), &fakeVersions{catalogs: withOtherStarter()}, "", ""), "a", "p", "p", "tab", "space")
+			require.Contains(t, panelOf(m, "Features")[0], "cli")
+
+			m = pressed(m, "ctrl+s")
+
+			screen := strings.Join(strings.Fields(strings.Join(rowsOf(m), " ")), " ")
+			require.Contains(t, screen, "hpcsc at 14023f8, 31 December 2026 updated from 11698de The newer version does not fit, so choose a starter again: unknown starter")
+			require.Contains(t, screen, "name app")
+			require.Contains(t, screen, "○ hpcsc/worker")
+			require.Nil(t, panelOf(m, "Features"))
+		})
+
+		t.Run("ctrl+s does nothing when the catalog is a local folder", func(t *testing.T) {
+			versions := &fakeVersions{}
+			m := started(t, twoCatalogs(), versions, "worker", "")
+
+			require.Equal(t, screenOf(m), screenOf(pressed(m, "ctrl+s")))
+			require.Empty(t, versions.synced)
+		})
+
+		t.Run("an answer of the source that arrives at the preview leaves the preview open", func(t *testing.T) {
+			m, err := form.New(t.Context(), older(), &fakeVersions{newest: map[string]string{"hpcsc": newCommit}}, "service", "my-service", nil, nil)
+			require.NoError(t, err)
+			answers := messagesOf(m.Init())
+			m = pressed(at(t, sized(m, 120, 40), writeButton), "enter")
+			before := screenOf(m)
+
+			next, _ := m.Update(answers[0])
+
+			require.Equal(t, before, screenOf(next.(form.Model)))
+			require.Contains(t, before, "Catalog: hpcsc at 11698de, 1 December 2026")
+		})
+	})
+
 	t.Run("write", func(t *testing.T) {
 		t.Run("enter at the button with no answer missing shows the preview in a panel, with the source of each feature and option, and asks whether to write the repo", func(t *testing.T) {
 			m := pressed(at(t, opened(t, withNeeds(), "service", "my-service", withAlpha()), writeButton), "enter")
@@ -1095,7 +1301,7 @@ func TestModel(t *testing.T) {
 			"a name that the check refuses, with no starter":        {withNeeds(), "", "../x", nil, nil, `the name "../x" of the repo`},
 		} {
 			t.Run(name+" stops the form before it opens, with the message of the catalog", func(t *testing.T) {
-				_, err := form.New(catalog.New(test.files), test.starterName, test.name, test.given, test.givenByFeature)
+				_, err := form.New(context.Background(), catalog.New(test.files), &fakeVersions{}, test.starterName, test.name, test.given, test.givenByFeature)
 
 				require.ErrorContains(t, err, test.message)
 			})
@@ -1282,6 +1488,8 @@ func keyMsg(name string) tea.KeyMsg {
 		return tea.KeyMsg{Type: tea.KeyCtrlC}
 	case "ctrl+d":
 		return tea.KeyMsg{Type: tea.KeyCtrlD}
+	case "ctrl+s":
+		return tea.KeyMsg{Type: tea.KeyCtrlS}
 	case "ctrl+u":
 		return tea.KeyMsg{Type: tea.KeyCtrlU}
 	}

@@ -183,7 +183,7 @@ This is `feature-compose new go-event-sourcing-service my-service --feature cli-
 ╭─ Repo ───────────────────────────────────────────────────────────────────────────────────────────╮
 │   name     my-service  from the command line                                                     │
 │   starter  hpcsc/go-event-sourcing-service  from the command line                                │
-│   catalog  hpcsc at 2868ee8, 28 November 2026                                                    │
+│   catalog  hpcsc at 2868ee8, 28 November 2026  newer version: ctrl+s gets it                     │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ Options of hpcsc/go-event-sourcing-service ─────────────────────────────────────────────────────╮
 │   go-version  1.27.1                                                                             │
@@ -207,14 +207,14 @@ This is `feature-compose new go-event-sourcing-service my-service --feature cli-
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
                                                                                    Write the repo
 
- j/k move • space select • tab next • ctrl+c quit
+ j/k move • space select • tab next • ctrl+s sync the catalog • ctrl+c quit
 ```
 
 The form has these panels:
 
 | Panel | What it holds |
 | --- | --- |
-| `Repo` | The name of the repo, as a text, and the starter. |
+| `Repo` | The name of the repo, as a text, the starter, and the version of the catalog of the starter. With no starter yet, it has the version of each catalog. |
 | `Options of <starter>` | Each option of the starter, in the order of the names. |
 | `Features` | Each feature that targets the starter, each after the features that it needs. The count at the right of the top border, for example `3 of 5`, counts the selected features. `[x]` marks a selected feature, and `[ ]` marks a feature that is not selected. |
 | `Options of <feature>` | Each option of a selected feature. |
@@ -255,8 +255,30 @@ The keys of the form:
 | Enter | In a list of values, choose the value under the cursor. Then move the focus to the next field. At the button, show the preview. |
 | Space | In a list of values, choose the value under the cursor. In the features, select the feature under the cursor, or clear it. At the button, show the preview. |
 | Each other key at a text | Edit the text. `j`, `k` and Space also go into the text. The left and right arrows move the cursor of the text. |
+| ctrl+s | Get the newest version of the catalog of the starter. With no starter yet, get the newest version of each catalog. |
 | ctrl+u at a text | Delete the text before the cursor, for example a default. |
 | ctrl+c | Stop the form and write nothing. |
+
+**The version of the catalog.** The version is the commit of the clone of the catalog, and the day of that commit.
+When the form opens, it asks the source of each catalog for its newest commit. This runs in the background, and it
+changes nothing:
+
+| Text after the version | Meaning |
+| --- | --- |
+| `newer version: ctrl+s gets it` | The source has another commit. The commit can also change only files outside the folder of the catalog. |
+| `the newest version` | The clone has the commit of the source. |
+| `updated from <commit>` | ctrl+s got the newer version. |
+| No text | The source gave no answer in 5 seconds, for example with no network. Or the `ref` of the catalog is one commit, so there is nothing newer. |
+
+ctrl+s does what `catalog sync` does for the catalog, and the form then shows the starters, the features and the
+options of the new version. While the sync runs, the form takes no key but ctrl+c. The form keeps your answers. When
+the new version does not accept an answer, for example because it does not have the feature, the form removes that
+answer and names it. When it does not have the starter that you chose in the form, the form asks for a starter again.
+A starter from the command line keeps the older version, and the form says why. A local folder has no version, so
+ctrl+s does nothing.
+
+Without the form, for example with `--no-prompt` or `--dry-run`, `new` asks no source and gets nothing. So a script
+gives the same result each time, until it runs `catalog sync`.
 
 **The features and their needs.** Space at a feature selects it, and the form also selects each feature that it
 needs, with the text `needed by <features>`. Space at a needed feature changes nothing, and a message under the

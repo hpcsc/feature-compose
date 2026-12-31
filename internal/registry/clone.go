@@ -91,6 +91,34 @@ func (c clone) fetched(ctx context.Context) error {
 	return nil
 }
 
+func (c clone) newest(ctx context.Context, ref string) (string, error) {
+	names := []string{"HEAD"}
+	if ref != "" {
+		// a tag with a message has its own id, and ^{} gives the id of its commit
+		names = []string{"refs/heads/" + ref, "refs/tags/" + ref + "^{}", "refs/tags/" + ref}
+	}
+	env, err := c.remoteEnvironment()
+	if err != nil {
+		return "", err
+	}
+	printed, err := c.command(ctx, env, append([]string{"ls-remote", "--", c.source}, names...)...)
+	if err != nil {
+		return "", c.cannotRead(printed)
+	}
+	commits := map[string]string{}
+	for _, line := range strings.Split(printed, "\n") {
+		if commit, name, found := strings.Cut(line, "\t"); found {
+			commits[name] = commit
+		}
+	}
+	for _, name := range names {
+		if commit := commits[name]; commit != "" {
+			return commit, nil
+		}
+	}
+	return "", nil
+}
+
 func (c clone) refs(ctx context.Context) ([]string, error) {
 	printed, err := c.run(ctx, "-C", c.folder, "for-each-ref", "--format=%(refname)", "refs/remotes/origin", "refs/tags")
 	if err != nil {

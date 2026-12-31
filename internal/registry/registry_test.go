@@ -652,6 +652,80 @@ func TestRegistry(t *testing.T) {
 		})
 	})
 
+	t.Run("newest", func(t *testing.T) {
+		files := map[string]string{"starters/service/starter.yml": starterYML}
+		newest := func(t *testing.T, name string) string {
+			t.Helper()
+			commit, err := opened(t).Newest(t.Context(), name)
+			require.NoError(t, err)
+			return commit
+		}
+
+		t.Run("with no ref gives the newest commit of the default branch, and the clone stays at its commit", func(t *testing.T) {
+			isolated(t)
+			src := newSource(t, files)
+			origin := added(t, "hpcsc", config.Entry{Source: src.url()})
+			require.Equal(t, origin.Commit, newest(t, "hpcsc"))
+
+			commit := src.commit(t, map[string]string{"starters/other/starter.yml": starterYML})
+
+			require.Equal(t, commit, newest(t, "hpcsc"))
+			require.Equal(t, origin.Commit, listed(t, "hpcsc").Commit)
+			require.Equal(t, []string{"hpcsc/service"}, starterNames(t, "hpcsc"))
+		})
+
+		t.Run("with a branch gives the newest commit of that branch, also when a tag has the same name", func(t *testing.T) {
+			isolated(t)
+			src := newSource(t, files)
+			src.git(t, "-C", src.dir, "tag", "next")
+			src.git(t, "-C", src.dir, "checkout", "--quiet", "-b", "next")
+			added(t, "hpcsc", config.Entry{Source: src.url(), Ref: "next"})
+			commit := src.commit(t, map[string]string{"notes.md": "next\n"})
+			src.git(t, "-C", src.dir, "checkout", "--quiet", "main")
+			src.commit(t, map[string]string{"notes.md": "main\n"})
+
+			require.Equal(t, commit, newest(t, "hpcsc"))
+		})
+
+		t.Run("with a tag that has a message gives the commit of the tag, which the clone has", func(t *testing.T) {
+			isolated(t)
+			src := newSource(t, files)
+			src.git(t, "-C", src.dir, "-c", "user.name=test", "-c", "user.email=test@example.com", "tag", "--annotate", "--message", "one", "v1.0.0")
+			origin := added(t, "hpcsc", config.Entry{Source: src.url(), Ref: "v1.0.0"})
+			src.commit(t, map[string]string{"notes.md": "later\n"})
+
+			require.Equal(t, origin.Commit, newest(t, "hpcsc"))
+		})
+
+		t.Run("with a commit gives nothing, because a commit has no newer content", func(t *testing.T) {
+			isolated(t)
+			src := newSource(t, files)
+			first := src.git(t, "-C", src.dir, "rev-parse", "HEAD")
+			added(t, "hpcsc", config.Entry{Source: src.url(), Ref: first})
+			src.commit(t, map[string]string{"notes.md": "later\n"})
+
+			require.Empty(t, newest(t, "hpcsc"))
+		})
+
+		t.Run("of a local folder gives nothing", func(t *testing.T) {
+			isolated(t)
+			added(t, "team", config.Entry{Source: newSource(t, files).dir})
+
+			require.Empty(t, newest(t, "team"))
+		})
+
+		t.Run("of a source that git cannot read stops with the message about git clone", func(t *testing.T) {
+			isolated(t)
+			src := newSource(t, files)
+			added(t, "hpcsc", config.Entry{Source: src.url()})
+			require.NoError(t, os.RemoveAll(src.dir))
+
+			_, err := opened(t).Newest(t.Context(), "hpcsc")
+
+			require.ErrorContains(t, err, "git cannot read "+src.url()+": check that git clone")
+		})
+	})
+
 	t.Run("sync", func(t *testing.T) {
 		t.Run("a branch gets the newest commit of the source, and gives the old and the new commit", func(t *testing.T) {
 			isolated(t)

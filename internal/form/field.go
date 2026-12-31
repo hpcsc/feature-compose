@@ -54,6 +54,7 @@ type fieldState struct {
 	cursor   int
 	text     string
 	input    string
+	note     string
 	problems []string
 }
 
@@ -116,6 +117,9 @@ func (f field) notes(state fieldState) string {
 	var notes []string
 	if f.mark != "" {
 		notes = append(notes, screen.MarkStyle.Render(f.mark))
+	}
+	if state.note != "" {
+		notes = append(notes, screen.MarkStyle.Render(state.note))
 	}
 	if f.missing && len(state.problems) == 0 {
 		notes = append(notes, screen.ProblemStyle.Render("missing"))

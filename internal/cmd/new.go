@@ -13,7 +13,7 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-func newNewCommand(load catalogsLoader, version string) *cli.Command {
+func newNewCommand(load catalogsLoader, open registryOpener, version string) *cli.Command {
 	return &cli.Command{
 		Name:      "new",
 		Usage:     "make a new repo from a starter",
@@ -49,7 +49,10 @@ func newNewCommand(load catalogsLoader, version string) *cli.Command {
 			}
 			var selection catalog.Selection
 			if asked {
-				selection, err = ask(ctx, cmd, catalogs, starterName, name, given, givenByFeature)
+				versions := catalogVersions{open: open, load: func(ctx context.Context) (catalog.Catalogs, error) {
+					return catalogsToRead(ctx, cmd, load)
+				}}
+				selection, err = ask(ctx, cmd, catalogs, versions, starterName, name, given, givenByFeature)
 			} else {
 				selection, err = selected(catalogs, starterName, name, given, givenByFeature)
 			}
@@ -97,8 +100,11 @@ func selected(catalogs catalog.Catalogs, starterName, name string, given map[str
 	return starter.Select(name, given, givenByFeature, catalog.Answers{})
 }
 
-func ask(ctx context.Context, cmd *cli.Command, catalogs catalog.Catalogs, starterName, name string, given map[string]string, givenByFeature map[string]map[string]string) (catalog.Selection, error) {
-	model, err := form.New(catalogs, starterName, name, given, givenByFeature)
+func ask(ctx context.Context, cmd *cli.Command, catalogs catalog.Catalogs, versions form.Versions, starterName, name string, given map[string]string, givenByFeature map[string]map[string]string) (catalog.Selection, error) {
+	// the end of the form also stops a check that still runs
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	model, err := form.New(ctx, catalogs, versions, starterName, name, given, givenByFeature)
 	if err != nil {
 		return catalog.Selection{}, err
 	}

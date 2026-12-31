@@ -121,6 +121,16 @@ func (r *Instance) Folder(name string) (string, error) {
 	return filepath.Join(folder, filepath.FromSlash(entry.Path)), nil
 }
 
+// Newest asks the source for the newest commit of the catalog, and changes nothing. It gives the empty text when there
+// can be no newer commit: for a local folder, and for a ref that names one commit.
+func (r *Instance) Newest(ctx context.Context, name string) (string, error) {
+	entry, err := r.file.Entry(name)
+	if err != nil || !entry.IsGitURL() {
+		return "", err
+	}
+	return r.cloneOf(name, entry).newest(ctx, entry.Ref)
+}
+
 func (r *Instance) List(ctx context.Context) ([]catalog.Origin, error) {
 	var origins []catalog.Origin
 	for _, name := range r.file.Names() {
